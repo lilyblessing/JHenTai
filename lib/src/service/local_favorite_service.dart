@@ -3,6 +3,7 @@ import 'package:collection/collection.dart';
 import 'package:jhentai/src/consts/eh_consts.dart';
 import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
 import 'package:jhentai/src/database/database.dart';
+import 'package:jhentai/src/enum/eh_namespace.dart';
 import 'package:jhentai/src/model/gallery_page.dart';
 import 'package:jhentai/src/model/search_config.dart';
 import 'package:jhentai/src/network/eh_request.dart';
@@ -110,6 +111,8 @@ class LocalFavoriteService {
       }
       String namespace = tag.substring(0, i);
       String key = tag.substring(i + 1);
+      /// 规范化成 desc，与库内存储、isFavorite 保持一致
+      namespace = EHNamespace.findNameSpaceFromDescOrAbbr(namespace)?.desc ?? namespace;
       parts.add('~$namespace:"$key\$"');
     }
     return parts.join(' ');
@@ -153,7 +156,10 @@ class LocalFavoriteService {
   /// Whether [tagData] is in the local favorite snapshot (case-insensitive
   /// 'namespace:key' comparison). Synchronous, never awaits the DB.
   bool isFavorite(TagData tagData) {
-    return _favoriteTagKeys.contains('${tagData.namespace}:${tagData.key}'.toLowerCase());
+    /// 同样规范化 namespace，缩写与全称都指向同一行。
+    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(tagData.namespace);
+    String ns = namespace?.desc ?? tagData.namespace;
+    return _favoriteTagKeys.contains('$ns:${tagData.key}'.toLowerCase());
   }
 
   /// Reload the snapshot from DB. MUST be called: at app startup (see
@@ -171,15 +177,25 @@ class LocalFavoriteService {
   /// snapshot afterwards. Returns whether a new row was inserted (false when
   /// the tag already exists or input is invalid).
   Future<bool> addFavoriteTag(TagData tagData) async {
-    if (tagData.namespace.isEmpty) {
+    /// 🔴 必须把 namespace 规范化成 `desc`：弹窗快捷关注拿到的可能是缩写
+    /// （`f` / `cos`），管理页写的是全称（`female` / `cosplayer`）。两者字面
+    /// 不同，唯一索引挡不住 → 会并存两行同义 tag，`isFavorite` 与染色随之失配。
+    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(tagData.namespace);
+    if (namespace == null || tagData.key.isEmpty) {
+      log.warning('LocalFavoriteService addFavoriteTag: invalid namespace/key, tag:${tagData.namespace}:${tagData.key}');
       return false;
     }
 
-    String tag = '${tagData.namespace}:${tagData.key}';
+    String tag = '${namespace.desc}:${tagData.key}';
     try {
-      int rows = await LocalFavoriteTagDao.insertIfAbsent(tag);
+      /// 不能用 `insertOrIgnore` 的返回值判「是否新增」：冲突被忽略时 drift 的
+      /// 返回值语义依赖 `last_insert_rowid()`，可能非 0。改用插入前存在性判定。
+      if (await LocalFavoriteTagDao.existsTag(tag)) {
+        return false;
+      }
+      await LocalFavoriteTagDao.insertIfAbsent(tag);
       await refreshFavoriteCache();
-      return rows > 0;
+      return true;
     } catch (e) {
       log.error('LocalFavoriteService addFavoriteTag failed, tag:$tag', e);
       return false;
