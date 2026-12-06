@@ -9,6 +9,7 @@ import 'package:jhentai/src/utils/uuid_util.dart';
 import '../../widget/loading_state_indicator.dart';
 import '../base/base_page.dart';
 import 'local_favorite_page_logic.dart';
+import 'local_favorite_page_state.dart';
 
 class LocalFavoritePage extends BasePage {
   final String tag = newUUID();
