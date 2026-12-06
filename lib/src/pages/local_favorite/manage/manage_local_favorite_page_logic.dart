@@ -30,12 +30,21 @@ class ManageLocalFavoritePageLogic extends GetxController {
       state.loadingState = tags.isEmpty
           ? LoadingState.noData
           : LoadingState.success;
-      await _resolveTranslations(tags);
     } catch (e) {
       log.error('Get local favorite tags failed', e);
       state.loadingState = LoadingState.error;
+      updateSafely([bodyId]);
+      return;
     }
+
+    /// 先渲染，再补翻译：`_resolveTranslations` 是逐条串行 DB 查询（N+1），
+    /// 放在首次 update 之前会让列表一直卡在 loading。
     updateSafely([bodyId]);
+
+    if (state.tags.isNotEmpty) {
+      await _resolveTranslations(state.tags);
+      updateSafely([bodyId]);
+    }
   }
 
   /// v2: resolve translations for the ListTile titles (tag_sets_page _Tag style).

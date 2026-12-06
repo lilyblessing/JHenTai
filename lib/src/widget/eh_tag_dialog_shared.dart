@@ -25,6 +25,9 @@ import '../database/database.dart';
 import '../model/gallery_tag.dart';
 import '../model/tag_set.dart';
 import '../network/eh_request.dart';
+import 'dart:async';
+
+import '../database/dao/local_favorite_tag_dao.dart';
 import '../service/local_favorite_service.dart';
 import '../setting/user_setting.dart';
 import '../service/log.dart';
@@ -381,17 +384,46 @@ mixin EHTagVoteLogicMixin<T extends StatefulWidget> on State<T> implements Login
       return;
     }
 
+    String fullTag = '${tagData.namespace}:${tagData.key}';
+
     setStateSafely(() => addLocalFavoriteTagState = LoadingState.loading);
 
     bool added = await localFavoriteService.addFavoriteTag(tagData);
 
     if (!added) {
       setStateSafely(() => addLocalFavoriteTagState = LoadingState.idle);
+      toast('failed'.tr);
       return;
     }
 
     setStateSafely(() => addLocalFavoriteTagState = LoadingState.success);
+
+    /// 表站封禁词会让整条 OR 查询静默归零（管理页为此做了「内置词表 + 网络检测」
+    /// 两遍），弹窗是快捷入口但不能把它绕开：先同步查内置词表，再异步补一次网络
+    /// 检测，检出即隔离（仍然保留在库里，只标记 blockedOnEhSite）。
+    if (localFavoriteService.isBuiltinBanned(fullTag)) {
+      await LocalFavoriteTagDao.updateBlockedFlag(fullTag, true);
+      toast('localFavoriteBlockedHint'.tr);
+      return;
+    }
+
     toast('success'.tr);
+
+    unawaited(_detectBannedTagInBackground(fullTag));
+  }
+
+  /// 弹窗快捷关注后的异步补检：失败只记日志，不影响已入库的 tag。
+  Future<void> _detectBannedTagInBackground(String fullTag) async {
+    try {
+      List<String> banned = await localFavoriteService.detectBannedTags([fullTag]);
+      if (!banned.contains(fullTag)) {
+        return;
+      }
+      await LocalFavoriteTagDao.updateBlockedFlag(fullTag, true);
+      toast('localFavoriteBlockedHint'.tr);
+    } catch (e) {
+      log.warning('detect banned tag after quick follow failed, tag:$fullTag', e);
+    }
   }
 
   Future<void> doAddNewTagSet(int tagSetNumber, bool watch, {int? previousTagSetNo}) async {
