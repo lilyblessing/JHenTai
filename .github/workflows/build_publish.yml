@@ -1,10 +1,14 @@
 name: Build & Release
 
-# Trigger on push to master branch or with a tag
+# Trigger on push to master / feature branches, or with a tag.
+# Feature branches are included so that the codegen + analyze gate runs
+# before merging (this is the only compile-verification channel when the
+# dev machine has no Flutter SDK).
 on:
   push:
     branches:
       - 'master'
+      - 'feat/**'
     tags:
       - v*
 
