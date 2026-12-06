@@ -1,4 +1,6 @@
 import 'package:flutter/cupertino.dart';
+// ScrollCacheExtent lives in flutter/rendering (see tag_sets_page.dart:1).
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/config/ui_config.dart';
