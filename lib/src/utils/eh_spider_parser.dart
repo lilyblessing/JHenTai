@@ -34,6 +34,7 @@ import '../config/ui_config.dart';
 import '../consts/eh_consts.dart';
 import '../database/database.dart';
 import '../exception/eh_parse_exception.dart';
+import '../exception/eh_site_exception.dart';
 import '../model/archive_unlock_result.dart';
 import '../model/detail_page_info.dart';
 import '../model/gallery.dart';
@@ -69,23 +70,39 @@ class EHSpiderParser {
     String html = data as String;
     Document document = parse(data);
 
+    /// https://e-hentai.org/z/... "searchwarn" warning bar above the result table, independent of page style.
+    /// https://e-hentai.org/?f_search=~nosuchtag9999 -> "There are no matching tags for your OR terms." with no result table
+    String? searchWarn = document.querySelector('.searchwarn')?.text.trim();
+
+    GalleryPageInfo info;
     if (document.querySelector('.itg.gltm') != null) {
-      return _minimalGalleryPageDocument2GalleryPageInfo(document);
-    }
-    if (document.querySelector('.itg.gltc') != null) {
-      return _compactGalleryPageDocument2GalleryPageInfo(document);
-    }
-    if (document.querySelector('.itg.glte') != null) {
-      return _extendedGalleryPageDocument2GalleryListAndPageInfo(document);
-    }
-    if (document.querySelector('.itg.gld') != null) {
-      return _thumbnailGalleryPageDocument2GalleryListAndPageInfo(document);
+      info = _minimalGalleryPageDocument2GalleryPageInfo(document, searchWarn);
+    } else if (document.querySelector('.itg.gltc') != null) {
+      info = _compactGalleryPageDocument2GalleryPageInfo(document, searchWarn);
+    } else if (document.querySelector('.itg.glte') != null) {
+      info = _extendedGalleryPageDocument2GalleryListAndPageInfo(document, searchWarn);
+    } else if (document.querySelector('.itg.gld') != null) {
+      info = _thumbnailGalleryPageDocument2GalleryListAndPageInfo(document, searchWarn);
+    } else {
+      info = _compactGalleryPageDocument2GalleryPageInfo(document, searchWarn);
     }
 
-    return _compactGalleryPageDocument2GalleryPageInfo(document);
+    /// Fatal warnings (#4/#5) always come with zero results, so this condition doesn't lose any scenario,
+    /// while pages with valid results plus a warning (free-text search) keep their galleries.
+    bool isFatalWarn = searchWarn != null &&
+        (searchWarn.contains('Some terms use unsupported syntax') || searchWarn.contains('There are no matching tags for your OR terms'));
+    if (isFatalWarn && info.galleries.isEmpty) {
+      throw EHSiteException(
+        type: EHSiteExceptionType.searchFailed,
+        message: searchWarn,
+        shouldPauseAllDownloadTasks: false,
+      );
+    }
+
+    return info;
   }
 
-  static GalleryPageInfo _minimalGalleryPageDocument2GalleryPageInfo(Document document) {
+  static GalleryPageInfo _minimalGalleryPageDocument2GalleryPageInfo(Document document, String? searchWarn) {
     List<Element> galleryListElements = document.querySelectorAll('.itg.gltm > tbody > tr');
     String? sortOrderText = document.querySelector('.searchnav > div > select > option[selected]')?.text;
 
@@ -104,10 +121,11 @@ class EHSpiderParser {
               ? FavoriteSortOrder.favoritedTime
               : null,
       totalCount: _galleryPageDocument2TotalCount(document),
+      searchWarn: searchWarn,
     );
   }
 
-  static GalleryPageInfo _extendedGalleryPageDocument2GalleryListAndPageInfo(Document document) {
+  static GalleryPageInfo _extendedGalleryPageDocument2GalleryListAndPageInfo(Document document, String? searchWarn) {
     List<Element> galleryListElements = document.querySelectorAll('.itg.glte > tbody > tr');
     String? sortOrderText = document.querySelector('.searchnav > div > select > option[selected]')?.text;
 
@@ -126,10 +144,11 @@ class EHSpiderParser {
               ? FavoriteSortOrder.favoritedTime
               : null,
       totalCount: _galleryPageDocument2TotalCount(document),
+      searchWarn: searchWarn,
     );
   }
 
-  static GalleryPageInfo _compactGalleryPageDocument2GalleryPageInfo(Document document) {
+  static GalleryPageInfo _compactGalleryPageDocument2GalleryPageInfo(Document document, String? searchWarn) {
     List<Element> galleryListElements = document.querySelectorAll('.itg.gltc > tbody > tr');
     String? sortOrderText = document.querySelector('.searchnav > div > select > option[selected]')?.text;
 
@@ -148,10 +167,11 @@ class EHSpiderParser {
               ? FavoriteSortOrder.favoritedTime
               : null,
       totalCount: _galleryPageDocument2TotalCount(document),
+      searchWarn: searchWarn,
     );
   }
 
-  static GalleryPageInfo _thumbnailGalleryPageDocument2GalleryListAndPageInfo(Document document) {
+  static GalleryPageInfo _thumbnailGalleryPageDocument2GalleryListAndPageInfo(Document document, String? searchWarn) {
     List<Element> galleryListElements = document.querySelectorAll('.itg.gld > div');
     String? sortOrderText = document.querySelector('.searchnav > div > select > option[selected]')?.text;
 
@@ -165,6 +185,7 @@ class EHSpiderParser {
               ? FavoriteSortOrder.favoritedTime
               : null,
       totalCount: _galleryPageDocument2TotalCount(document),
+      searchWarn: searchWarn,
     );
   }
 

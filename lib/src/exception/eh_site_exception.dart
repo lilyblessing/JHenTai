@@ -25,4 +25,5 @@ enum EHSiteExceptionType {
   galleryDeleted,
   internalError,
   ehServerError,
+  searchFailed,
 }

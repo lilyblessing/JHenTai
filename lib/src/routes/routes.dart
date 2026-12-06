@@ -9,6 +9,8 @@ import 'package:jhentai/src/pages/gallery/dashboard/dashboard_page.dart';
 import 'package:jhentai/src/pages/gallery/simple/gallery_page.dart';
 import 'package:jhentai/src/pages/history/history_page.dart';
 import 'package:jhentai/src/pages/home_page.dart';
+import 'package:jhentai/src/pages/local_favorite/local_favorite_page.dart';
+import 'package:jhentai/src/pages/local_favorite/manage/manage_local_favorite_page.dart';
 import 'package:jhentai/src/pages/layout/desktop/desktop_home_page.dart';
 import 'package:jhentai/src/pages/lock_page.dart';
 import 'package:jhentai/src/pages/popular/popular_page.dart';
@@ -120,6 +122,9 @@ class Routes {
   static const String blockingRules = "/setting_preference/blockingRules";
   static const String configureBlockingRules = "/setting_preference/blockRules/configureBlockingRules";
 
+  static const String localFavorite = '/local_favorite';
+  static const String localFavoriteManage = '/local_favorite_manage';
+
   static const String hostMapping = "/setting_network/hostMapping";
   static const String proxy = "/setting_network/proxy";
 
@@ -198,6 +203,18 @@ class Routes {
     EHPage(
       name: popular,
       page: () => PopularPage(showTitle: true, name: 'popular'.tr),
+      transition: defaultTransition,
+      side: Side.left,
+    ),
+    EHPage(
+      name: localFavorite,
+      page: () => LocalFavoritePage(),
+      transition: defaultTransition,
+      side: Side.left,
+    ),
+    EHPage(
+      name: localFavoriteManage,
+      page: () => ManageLocalFavoritePage(),
       transition: defaultTransition,
       side: Side.left,
     ),

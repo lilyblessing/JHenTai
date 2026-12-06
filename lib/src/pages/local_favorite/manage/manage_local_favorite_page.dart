@@ -1,0 +1,433 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:jhentai/src/config/ui_config.dart';
+import 'package:jhentai/src/database/database.dart';
+import 'package:jhentai/src/enum/eh_namespace.dart';
+import 'package:jhentai/src/model/eh_raw_tag.dart';
+import 'package:jhentai/src/network/eh_request.dart';
+import 'package:jhentai/src/service/log.dart';
+import 'package:jhentai/src/service/tag_translation_service.dart';
+import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/toast_util.dart';
+import 'package:jhentai/src/utils/uuid_util.dart';
+import 'package:jhentai/src/widget/eh_alert_dialog.dart';
+import 'package:jhentai/src/widget/eh_search_config_dialog.dart';
+import 'package:jhentai/src/widget/loading_state_indicator.dart';
+import 'package:throttling/throttling.dart';
+
+import 'manage_local_favorite_page_logic.dart';
+import 'manage_local_favorite_page_state.dart';
+
+class ManageLocalFavoritePage extends StatelessWidget {
+  final String tag = newUUID();
+
+  ManageLocalFavoritePage({super.key}) {
+    /// unique tag + non-permanent: each route entry gets a fresh logic and
+    /// onInit reruns, stale instances are cleaned by route removal
+    logic = Get.put<ManageLocalFavoritePageLogic>(
+      ManageLocalFavoritePageLogic(),
+      tag: tag,
+    );
+    state = Get.find<ManageLocalFavoritePageLogic>(tag: tag).state;
+  }
+
+  @override
+  late final ManageLocalFavoritePageLogic logic;
+
+  @override
+  late final ManageLocalFavoritePageState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: UIConfig.backGroundColor(context),
+      appBar: AppBar(
+        centerTitle: true,
+        title: Text('localFavoriteManage'.tr),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'localFavoriteRedetect'.tr,
+            onPressed: logic.handleRedetectAll,
+          ),
+        ],
+      ),
+      body: _buildBody(context),
+      floatingActionButton: FloatingActionButton(
+        child: const Icon(Icons.add),
+        onPressed: () => _showAddTagBottomSheet(context),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    return GetBuilder<ManageLocalFavoritePageLogic>(
+      id: logic.bodyId,
+      builder: (_) {
+        Widget list = state.loadingState == LoadingState.noData
+            ? Center(
+                child: Text(
+                  'localFavoriteEmpty'.tr,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : state.loadingState == LoadingState.error
+            ? Center(
+                child: IconButton(
+                  icon: const Icon(Icons.refresh),
+                  onPressed: logic.getTags,
+                ),
+              )
+            : state.loadingState == LoadingState.success
+            ? ListView.builder(
+                padding: const EdgeInsets.only(bottom: 80),
+                itemCount: state.tags.length,
+                itemBuilder: (_, int index) =>
+                    _buildTagItem(context, state.tags[index]),
+              )
+            : Center(child: UIConfig.loadingAnimation(context));
+
+        if (state.detecting) {
+          return Column(
+            children: [
+              _buildDetectBanner(context),
+              Expanded(child: list),
+            ],
+          );
+        }
+
+        return SafeArea(child: list);
+      },
+    );
+  }
+
+  Widget _buildDetectBanner(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CupertinoActivityIndicator(radius: 8),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'localFavoriteDetecting'.tr,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                  value: state.detectTotal > 0
+                      ? state.detectDone / state.detectTotal
+                      : null,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            icon: Icon(
+              Icons.cancel,
+              size: 20,
+              color: UIConfig.primaryColor(context),
+            ),
+            tooltip: 'cancel'.tr,
+            onPressed: () => logic.cancelDetect(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTagItem(BuildContext context, LocalFavoriteTagData tagData) {
+    return ListTile(
+      title: Text(tagData.tag),
+      subtitle: Text(
+        DateFormat('yyyy-MM-dd HH:mm').format(tagData.insertTime),
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (tagData.blockedOnEhSite)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.redAccent),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'localFavoriteBlockedTag'.tr,
+                style: const TextStyle(fontSize: 11, color: Colors.redAccent),
+              ),
+            ),
+          IconButton(
+            icon: const Icon(Icons.delete, size: 20),
+            onPressed: () => logic.handleDeleteTag(tagData.tag),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAddTagBottomSheet(BuildContext context) async {
+    List<String>? newTags = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _AddTagBottomSheet(),
+    );
+
+    if (newTags != null && newTags.isNotEmpty) {
+      logic.handleSaveTags(newTags);
+    }
+  }
+}
+
+/// §4.6: lightweight tag picker bottom sheet.
+/// Free text is used for searching suggestions ONLY — tags enter the DB
+/// exclusively by tapping a suggestion in the dropdown list.
+class _AddTagBottomSheet extends StatefulWidget {
+  const _AddTagBottomSheet({Key? key}) : super(key: key);
+
+  @override
+  State<_AddTagBottomSheet> createState() => _AddTagBottomSheetState();
+}
+
+class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
+  final TextEditingController textController = TextEditingController();
+  final ScrollController scrollController = ScrollController();
+  final FocusNode focusNode = FocusNode();
+  final Debouncing debouncing = Debouncing(
+    duration: const Duration(milliseconds: 300),
+  );
+
+  List<TagAutoCompletionMatch> suggestions = [];
+  LoadingState searchLoadingState = LoadingState.idle;
+  List<String> selectedTags = [];
+
+  @override
+  void dispose() {
+    textController.dispose();
+    scrollController.dispose();
+    focusNode.dispose();
+    debouncing.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SizedBox(
+        height: 480,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(
+                'localFavoriteAddTag'.tr,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: TextField(
+                controller: textController,
+                focusNode: focusNode,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => searchTags(),
+                onChanged: (_) => waitAndSearchTags(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'addTagHint'.tr,
+                  contentPadding: EdgeInsets.zero,
+                  prefixIcon: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      child: const Icon(Icons.search),
+                      onTap: waitAndSearchTags,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: _buildSuggestions(context)),
+            if (selectedTags.isNotEmpty) _buildSelectedTags(),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text('cancel'.tr),
+                  ),
+                  TextButton(
+                    onPressed: selectedTags.isEmpty
+                        ? null
+                        : () => Navigator.of(context).pop(selectedTags),
+                    child: Text('OK'.tr),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSuggestions(BuildContext context) {
+    switch (searchLoadingState) {
+      case LoadingState.loading:
+        return const Center(child: CupertinoActivityIndicator());
+      case LoadingState.error:
+      case LoadingState.noData:
+        return Center(
+          child: IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: searchTags,
+          ),
+        );
+      case LoadingState.idle:
+      case LoadingState.noMore:
+      case LoadingState.success:
+        return SearchSuggestionList(
+          currentKeyword: textController.text.trim(),
+          suggestions: suggestions,
+          onTapSuggestion: _handleTapSuggestion,
+          scrollController: scrollController,
+        );
+    }
+  }
+
+  Widget _buildSelectedTags() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: selectedTags
+            .map(
+              (tag) => Chip(
+                label: Text(tag, style: const TextStyle(fontSize: 12)),
+                onDeleted: () => setState(() => selectedTags.remove(tag)),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  /// search only if there's no timer active (300ms)
+  void waitAndSearchTags() {
+    if (textController.text.trim().isEmpty) {
+      return;
+    }
+    debouncing.debounce(searchTags);
+  }
+
+  Future<void> searchTags() async {
+    String keyword = textController.text.trim();
+    if (keyword.isEmpty) {
+      return;
+    }
+
+    log.info('Search local favorite tag suggestions: $keyword');
+
+    setState(() => searchLoadingState = LoadingState.loading);
+
+    /// §4.6.2 two-stage fallback: translation database first, EH api second
+    if (tagTranslationService.isReady) {
+      suggestions = await tagTranslationService.searchTags(keyword, limit: 100);
+    } else {
+      try {
+        List<EHRawTag> tags = await ehRequest.requestTagSuggestion(
+          keyword,
+          EHSpiderParser.tagSuggestion2TagList,
+        );
+        suggestions = tags
+            .map(
+              (t) => (
+                searchText: keyword,
+                matchStart: 0,
+                matchEnd: keyword.length,
+                tagData: TagData(namespace: t.namespace, key: t.key),
+                operator: null,
+                score: 0.0,
+                namespaceMatch: t.namespace.contains(keyword)
+                    ? (
+                        start: t.namespace.indexOf(keyword),
+                        end: t.namespace.indexOf(keyword) + keyword.length,
+                      )
+                    : null,
+                translatedNamespaceMatch: null,
+                keyMatch: t.key.contains(keyword)
+                    ? (
+                        start: t.key.indexOf(keyword),
+                        end: t.key.indexOf(keyword) + keyword.length,
+                      )
+                    : null,
+                tagNameMatch: null,
+              ),
+            )
+            .toList();
+      } on Exception catch (e) {
+        log.error('Request tag suggestion failed', e);
+        if (mounted) {
+          setState(() {
+            suggestions = [];
+            searchLoadingState = LoadingState.error;
+          });
+        }
+        return;
+      }
+    }
+
+    if (mounted) {
+      setState(
+        () => searchLoadingState = suggestions.isEmpty
+            ? LoadingState.noData
+            : LoadingState.success,
+      );
+    }
+  }
+
+  /// §4.6.3: only suggestions with a valid namespace may enter the DB,
+  /// otherwise buildSearchKeyword would throw RangeError on 'namespace:key'.indexOf(':') == -1
+  void _handleTapSuggestion(TagData tagData) {
+    if (tagData.namespace.isEmpty) {
+      toast('localFavoriteNamespaceInvalid'.tr);
+      return;
+    }
+
+    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(
+      tagData.namespace,
+    );
+    if (namespace == null) {
+      toast('localFavoriteNamespaceInvalid'.tr);
+      return;
+    }
+
+    String tag = '${namespace.desc}:${tagData.key}';
+    if (selectedTags.contains(tag)) {
+      return;
+    }
+
+    setState(() => selectedTags.add(tag));
+  }
+}

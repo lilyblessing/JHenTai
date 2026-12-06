@@ -57,6 +57,7 @@ class SettingPreferencePage extends StatelessWidget {
               _buildUseBuiltInBlockedUsers(),
               _buildConfirmDestructiveActions(),
               _buildBlockRules(),
+              _buildLocalFavoriteDebugEntry(),
             ],
           ).withListTileTheme(context),
         ),
@@ -449,6 +450,16 @@ class SettingPreferencePage extends StatelessWidget {
       subtitle: Text('blockingRulesHint'.tr),
       trailing: const Icon(Icons.keyboard_arrow_right),
       onTap: () => toRoute(Routes.blockingRules),
+    );
+  }
+
+  /// 临时调试入口：本地关注（正式版删除，不进 l18n）
+  Widget _buildLocalFavoriteDebugEntry() {
+    return ListTile(
+      title: const Text('测试'),
+      subtitle: const Text('临时调试入口：本地关注'),
+      trailing: const Icon(Icons.keyboard_arrow_right),
+      onTap: () => toRoute(Routes.localFavorite),
     );
   }
 

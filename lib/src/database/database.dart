@@ -20,6 +20,7 @@ import 'package:jhentai/src/database/table/gallery_group.dart';
 import 'package:jhentai/src/database/table/gallery_history.dart';
 import 'package:jhentai/src/database/table/image.dart';
 import 'package:jhentai/src/database/table/local_config.dart';
+import 'package:jhentai/src/database/table/local_favorite_tag.dart';
 import 'package:jhentai/src/database/table/super_resolution_info.dart';
 import 'package:jhentai/src/database/table/tag.dart';
 import 'package:jhentai/src/database/table/tag_count.dart';
@@ -60,13 +61,14 @@ part 'database.g.dart';
     DioCache,
     BlockRule,
     LocalConfig,
+    LocalFavoriteTag,
   ],
 )
 class AppDb extends _$AppDb {
   AppDb() : super(_openConnection());
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration {
@@ -184,6 +186,10 @@ class AppDb extends _$AppDb {
                   rethrow;
                 }
               }
+            }
+            if (from < 26) {
+              await m.createTable(localFavoriteTag);
+              await m.createIndex(idxLocalFavoriteTagTag).ignoreDuplicateIndex();
             }
           });
         } on Exception catch (e) {

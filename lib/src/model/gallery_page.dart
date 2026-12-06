@@ -15,11 +15,14 @@ class GalleryPageInfo {
 
   final String? nextGid;
 
+  final String? searchWarn;
+
   GalleryPageInfo({
     required this.galleries,
     this.favoriteSortOrder,
     this.totalCount,
     this.prevGid,
     this.nextGid,
+    this.searchWarn,
   });
 }

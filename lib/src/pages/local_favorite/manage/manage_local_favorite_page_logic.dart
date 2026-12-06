@@ -1,0 +1,164 @@
+import 'package:get/get.dart';
+import 'package:jhentai/src/database/database.dart';
+import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
+import 'package:jhentai/src/extension/get_logic_extension.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
+import 'package:jhentai/src/service/log.dart';
+import 'package:jhentai/src/utils/toast_util.dart';
+import 'package:jhentai/src/widget/eh_alert_dialog.dart';
+import 'package:jhentai/src/widget/loading_state_indicator.dart';
+
+import 'manage_local_favorite_page_state.dart';
+
+class ManageLocalFavoritePageLogic extends GetxController {
+  final ManageLocalFavoritePageState state = ManageLocalFavoritePageState();
+
+  final String bodyId = ManageLocalFavoritePageState.bodyId;
+
+  @override
+  Future<void> onInit() async {
+    super.onInit();
+    await getTags();
+  }
+
+  Future<void> getTags() async {
+    try {
+      List<LocalFavoriteTagData> tags = await LocalFavoriteTagDao.selectAll();
+      tags.sort((a, b) => a.insertTime.compareTo(b.insertTime));
+      state.tags = tags;
+      state.loadingState = tags.isEmpty
+          ? LoadingState.noData
+          : LoadingState.success;
+    } catch (e) {
+      log.error('Get local favorite tags failed', e);
+      state.loadingState = LoadingState.error;
+    }
+    updateSafely([bodyId]);
+  }
+
+  Future<void> handleDeleteTag(String tag) async {
+    bool? result = await Get.dialog(
+      EHDialog(title: 'localFavoriteDeleteConfirm'.tr),
+    );
+    if (result != true) {
+      return;
+    }
+
+    try {
+      await LocalFavoriteTagDao.deleteTag(tag);
+    } catch (e) {
+      log.error('Delete local favorite tag failed', e);
+    }
+    await getTags();
+  }
+
+  /// §4.5.5: insert first (blocked = false), then detect, then mark detected.
+  /// If detection is cancelled or fails midway, inserted data stays
+  /// blocked = false, equivalent to "not detected" — user data is never lost.
+  Future<void> handleSaveTags(List<String> newTags) async {
+    if (state.detecting) {
+      return;
+    }
+    if (newTags.isEmpty) {
+      return;
+    }
+
+    state.detecting = true;
+    state.detectCancelRequested = false;
+    state.detectDone = 0;
+    state.detectTotal = 0;
+    updateSafely([bodyId]);
+
+    try {
+      /// step1: insert first, dedup by unique index
+      for (String tag in newTags) {
+        await LocalFavoriteTagDao.insertIfAbsent(tag);
+      }
+
+      /// step2: detect ban words serially, cooperative cancel per request round
+      List<String> bannedTags = await localFavoriteService.detectBannedTags(
+        newTags,
+        onProgress: (int done, int total) {
+          state.detectDone = done;
+          state.detectTotal = total;
+          updateSafely([bodyId]);
+        },
+        isCancelled: () => state.detectCancelRequested || isClosed,
+      );
+
+      /// step3: mark detected tags as blocked, but still keep them in DB (isolate, don't delete)
+      for (String tag in bannedTags) {
+        await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
+      }
+
+      if (state.detectCancelRequested) {
+        toast('localFavoriteDetectAborted'.tr);
+      } else if (bannedTags.isNotEmpty) {
+        toast('localFavoriteBlockedHint'.tr);
+      }
+    } catch (e) {
+      log.error('Detect banned tags failed', e);
+    } finally {
+      state.detecting = false;
+      state.detectCancelRequested = false;
+      updateSafely([bodyId]);
+      await getTags();
+    }
+  }
+
+  /// cancel button only sets the flag; the detection loop checks it
+  /// cooperatively per request round (§4.5.5)
+  void cancelDetect() {
+    state.detectCancelRequested = true;
+    updateSafely([bodyId]);
+  }
+
+  /// §4.5.6 mitigation: manual re-detect entry for all tags, handles the
+  /// "ex permission lost, tags saved while ex was available" gap.
+  /// Only sets flags for detected tags, never clears existing flags, so a
+  /// skipped detection can't wrongly unblock real banned tags.
+  Future<void> handleRedetectAll() async {
+    if (state.detecting) {
+      return;
+    }
+    if (state.tags.isEmpty) {
+      return;
+    }
+
+    state.detecting = true;
+    state.detectCancelRequested = false;
+    state.detectDone = 0;
+    state.detectTotal = 0;
+    updateSafely([bodyId]);
+
+    try {
+      List<String> tags = state.tags.map((t) => t.tag).toList();
+      List<String> bannedTags = await localFavoriteService.detectBannedTags(
+        tags,
+        onProgress: (int done, int total) {
+          state.detectDone = done;
+          state.detectTotal = total;
+          updateSafely([bodyId]);
+        },
+        isCancelled: () => state.detectCancelRequested || isClosed,
+      );
+
+      for (String tag in bannedTags) {
+        await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
+      }
+
+      if (state.detectCancelRequested) {
+        toast('localFavoriteDetectAborted'.tr);
+      } else if (bannedTags.isNotEmpty) {
+        toast('localFavoriteBlockedHint'.tr);
+      }
+    } catch (e) {
+      log.error('Re-detect banned tags failed', e);
+    } finally {
+      state.detecting = false;
+      state.detectCancelRequested = false;
+      updateSafely([bodyId]);
+      await getTags();
+    }
+  }
+}
