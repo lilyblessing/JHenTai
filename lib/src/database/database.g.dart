@@ -4959,7 +4959,7 @@ class ImageData extends DataClass implements Insertable<ImageData> {
   /// Original (full-size) image URL. Null for galleries downloaded without
   /// `downloadOriginalImage`, or for legacy rows written before this column
   /// existed — runtime falls back to `url` via
-  /// `GalleryImageIndex.downloadUrlFor`.
+  /// `_downloadUrlFor` in gallery_download_service.dart.
   final String? originalImageUrl;
   final int serialNo;
   final String path;
@@ -6783,6 +6783,280 @@ class LocalConfigCompanion extends UpdateCompanion<LocalConfigData> {
   }
 }
 
+class $LocalFavoriteTagTable extends LocalFavoriteTag
+    with TableInfo<$LocalFavoriteTagTable, LocalFavoriteTagData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalFavoriteTagTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _tagMeta = const VerificationMeta('tag');
+  @override
+  late final GeneratedColumn<String> tag = GeneratedColumn<String>(
+      'tag', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _blockedOnEhSiteMeta =
+      const VerificationMeta('blockedOnEhSite');
+  @override
+  late final GeneratedColumn<bool> blockedOnEhSite = GeneratedColumn<bool>(
+      'blocked_on_eh_site', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("blocked_on_eh_site" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _insertTimeMeta =
+      const VerificationMeta('insertTime');
+  @override
+  late final GeneratedColumn<DateTime> insertTime = GeneratedColumn<DateTime>(
+      'insert_time', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [id, tag, blockedOnEhSite, insertTime];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_favorite_tag';
+  @override
+  VerificationContext validateIntegrity(
+      Insertable<LocalFavoriteTagData> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('tag')) {
+      context.handle(
+          _tagMeta, tag.isAcceptableOrUnknown(data['tag']!, _tagMeta));
+    } else if (isInserting) {
+      context.missing(_tagMeta);
+    }
+    if (data.containsKey('blocked_on_eh_site')) {
+      context.handle(
+          _blockedOnEhSiteMeta,
+          blockedOnEhSite.isAcceptableOrUnknown(
+              data['blocked_on_eh_site']!, _blockedOnEhSiteMeta));
+    }
+    if (data.containsKey('insert_time')) {
+      context.handle(
+          _insertTimeMeta,
+          insertTime.isAcceptableOrUnknown(
+              data['insert_time']!, _insertTimeMeta));
+    } else if (isInserting) {
+      context.missing(_insertTimeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalFavoriteTagData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalFavoriteTagData(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      tag: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}tag'])!,
+      blockedOnEhSite: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}blocked_on_eh_site'])!,
+      insertTime: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}insert_time'])!,
+    );
+  }
+
+  @override
+  $LocalFavoriteTagTable createAlias(String alias) {
+    return $LocalFavoriteTagTable(attachedDatabase, alias);
+  }
+}
+
+class LocalFavoriteTagData extends DataClass
+    implements Insertable<LocalFavoriteTagData> {
+  final int id;
+
+  /// Normalized 'namespace:key' string.
+  final String tag;
+
+  /// Tag is blocked (unsearchable) on E-Hentai site itself.
+  final bool blockedOnEhSite;
+  final DateTime insertTime;
+  const LocalFavoriteTagData(
+      {required this.id,
+      required this.tag,
+      required this.blockedOnEhSite,
+      required this.insertTime});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['tag'] = Variable<String>(tag);
+    map['blocked_on_eh_site'] = Variable<bool>(blockedOnEhSite);
+    map['insert_time'] = Variable<DateTime>(insertTime);
+    return map;
+  }
+
+  LocalFavoriteTagCompanion toCompanion(bool nullToAbsent) {
+    return LocalFavoriteTagCompanion(
+      id: Value(id),
+      tag: Value(tag),
+      blockedOnEhSite: Value(blockedOnEhSite),
+      insertTime: Value(insertTime),
+    );
+  }
+
+  factory LocalFavoriteTagData.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalFavoriteTagData(
+      id: serializer.fromJson<int>(json['id']),
+      tag: serializer.fromJson<String>(json['tag']),
+      blockedOnEhSite: serializer.fromJson<bool>(json['blockedOnEhSite']),
+      insertTime: serializer.fromJson<DateTime>(json['insertTime']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'tag': serializer.toJson<String>(tag),
+      'blockedOnEhSite': serializer.toJson<bool>(blockedOnEhSite),
+      'insertTime': serializer.toJson<DateTime>(insertTime),
+    };
+  }
+
+  LocalFavoriteTagData copyWith(
+          {int? id,
+          String? tag,
+          bool? blockedOnEhSite,
+          DateTime? insertTime}) =>
+      LocalFavoriteTagData(
+        id: id ?? this.id,
+        tag: tag ?? this.tag,
+        blockedOnEhSite: blockedOnEhSite ?? this.blockedOnEhSite,
+        insertTime: insertTime ?? this.insertTime,
+      );
+  LocalFavoriteTagData copyWithCompanion(LocalFavoriteTagCompanion data) {
+    return LocalFavoriteTagData(
+      id: data.id.present ? data.id.value : this.id,
+      tag: data.tag.present ? data.tag.value : this.tag,
+      blockedOnEhSite: data.blockedOnEhSite.present
+          ? data.blockedOnEhSite.value
+          : this.blockedOnEhSite,
+      insertTime:
+          data.insertTime.present ? data.insertTime.value : this.insertTime,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalFavoriteTagData(')
+          ..write('id: $id, ')
+          ..write('tag: $tag, ')
+          ..write('blockedOnEhSite: $blockedOnEhSite, ')
+          ..write('insertTime: $insertTime')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, tag, blockedOnEhSite, insertTime);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalFavoriteTagData &&
+          other.id == this.id &&
+          other.tag == this.tag &&
+          other.blockedOnEhSite == this.blockedOnEhSite &&
+          other.insertTime == this.insertTime);
+}
+
+class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
+  final Value<int> id;
+  final Value<String> tag;
+  final Value<bool> blockedOnEhSite;
+  final Value<DateTime> insertTime;
+  const LocalFavoriteTagCompanion({
+    this.id = const Value.absent(),
+    this.tag = const Value.absent(),
+    this.blockedOnEhSite = const Value.absent(),
+    this.insertTime = const Value.absent(),
+  });
+  LocalFavoriteTagCompanion.insert({
+    this.id = const Value.absent(),
+    required String tag,
+    this.blockedOnEhSite = const Value.absent(),
+    required DateTime insertTime,
+  })  : tag = Value(tag),
+        insertTime = Value(insertTime);
+  static Insertable<LocalFavoriteTagData> custom({
+    Expression<int>? id,
+    Expression<String>? tag,
+    Expression<bool>? blockedOnEhSite,
+    Expression<DateTime>? insertTime,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tag != null) 'tag': tag,
+      if (blockedOnEhSite != null) 'blocked_on_eh_site': blockedOnEhSite,
+      if (insertTime != null) 'insert_time': insertTime,
+    });
+  }
+
+  LocalFavoriteTagCompanion copyWith(
+      {Value<int>? id,
+      Value<String>? tag,
+      Value<bool>? blockedOnEhSite,
+      Value<DateTime>? insertTime}) {
+    return LocalFavoriteTagCompanion(
+      id: id ?? this.id,
+      tag: tag ?? this.tag,
+      blockedOnEhSite: blockedOnEhSite ?? this.blockedOnEhSite,
+      insertTime: insertTime ?? this.insertTime,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (tag.present) {
+      map['tag'] = Variable<String>(tag.value);
+    }
+    if (blockedOnEhSite.present) {
+      map['blocked_on_eh_site'] = Variable<bool>(blockedOnEhSite.value);
+    }
+    if (insertTime.present) {
+      map['insert_time'] = Variable<DateTime>(insertTime.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalFavoriteTagCompanion(')
+          ..write('id: $id, ')
+          ..write('tag: $tag, ')
+          ..write('blockedOnEhSite: $blockedOnEhSite, ')
+          ..write('insertTime: $insertTime')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -6809,6 +7083,8 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $DioCacheTable dioCache = $DioCacheTable(this);
   late final $BlockRuleTable blockRule = $BlockRuleTable(this);
   late final $LocalConfigTable localConfig = $LocalConfigTable(this);
+  late final $LocalFavoriteTagTable localFavoriteTag =
+      $LocalFavoriteTagTable(this);
   late final Index idxKey =
       Index('idx_key', 'CREATE INDEX idx_key ON tag (_key)');
   late final Index idxTagName =
@@ -6843,6 +7119,8 @@ abstract class _$AppDb extends GeneratedDatabase {
       Index('idx_target', 'CREATE INDEX idx_target ON block_rule (target)');
   late final Index lIdxUTime = Index(
       'l_idx_u_time', 'CREATE INDEX l_idx_u_time ON local_config (utime)');
+  late final Index idxLocalFavoriteTagTag = Index('idx_local_favorite_tag_tag',
+      'CREATE UNIQUE INDEX idx_local_favorite_tag_tag ON local_favorite_tag (tag)');
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6864,6 +7142,7 @@ abstract class _$AppDb extends GeneratedDatabase {
         dioCache,
         blockRule,
         localConfig,
+        localFavoriteTag,
         idxKey,
         idxTagName,
         aIdxInsertTime,
@@ -6880,7 +7159,8 @@ abstract class _$AppDb extends GeneratedDatabase {
         idxUrl,
         idxGroupId,
         idxTarget,
-        lIdxUTime
+        lIdxUTime,
+        idxLocalFavoriteTagTag
       ];
 }
 
@@ -10452,6 +10732,160 @@ typedef $$LocalConfigTableProcessedTableManager = ProcessedTableManager<
     ),
     LocalConfigData,
     PrefetchHooks Function()>;
+typedef $$LocalFavoriteTagTableCreateCompanionBuilder
+    = LocalFavoriteTagCompanion Function({
+  Value<int> id,
+  required String tag,
+  Value<bool> blockedOnEhSite,
+  required DateTime insertTime,
+});
+typedef $$LocalFavoriteTagTableUpdateCompanionBuilder
+    = LocalFavoriteTagCompanion Function({
+  Value<int> id,
+  Value<String> tag,
+  Value<bool> blockedOnEhSite,
+  Value<DateTime> insertTime,
+});
+
+class $$LocalFavoriteTagTableFilterComposer
+    extends Composer<_$AppDb, $LocalFavoriteTagTable> {
+  $$LocalFavoriteTagTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get tag => $composableBuilder(
+      column: $table.tag, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get blockedOnEhSite => $composableBuilder(
+      column: $table.blockedOnEhSite,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get insertTime => $composableBuilder(
+      column: $table.insertTime, builder: (column) => ColumnFilters(column));
+}
+
+class $$LocalFavoriteTagTableOrderingComposer
+    extends Composer<_$AppDb, $LocalFavoriteTagTable> {
+  $$LocalFavoriteTagTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get tag => $composableBuilder(
+      column: $table.tag, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get blockedOnEhSite => $composableBuilder(
+      column: $table.blockedOnEhSite,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get insertTime => $composableBuilder(
+      column: $table.insertTime, builder: (column) => ColumnOrderings(column));
+}
+
+class $$LocalFavoriteTagTableAnnotationComposer
+    extends Composer<_$AppDb, $LocalFavoriteTagTable> {
+  $$LocalFavoriteTagTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get tag =>
+      $composableBuilder(column: $table.tag, builder: (column) => column);
+
+  GeneratedColumn<bool> get blockedOnEhSite => $composableBuilder(
+      column: $table.blockedOnEhSite, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get insertTime => $composableBuilder(
+      column: $table.insertTime, builder: (column) => column);
+}
+
+class $$LocalFavoriteTagTableTableManager extends RootTableManager<
+    _$AppDb,
+    $LocalFavoriteTagTable,
+    LocalFavoriteTagData,
+    $$LocalFavoriteTagTableFilterComposer,
+    $$LocalFavoriteTagTableOrderingComposer,
+    $$LocalFavoriteTagTableAnnotationComposer,
+    $$LocalFavoriteTagTableCreateCompanionBuilder,
+    $$LocalFavoriteTagTableUpdateCompanionBuilder,
+    (
+      LocalFavoriteTagData,
+      BaseReferences<_$AppDb, $LocalFavoriteTagTable, LocalFavoriteTagData>
+    ),
+    LocalFavoriteTagData,
+    PrefetchHooks Function()> {
+  $$LocalFavoriteTagTableTableManager(_$AppDb db, $LocalFavoriteTagTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalFavoriteTagTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalFavoriteTagTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalFavoriteTagTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> tag = const Value.absent(),
+            Value<bool> blockedOnEhSite = const Value.absent(),
+            Value<DateTime> insertTime = const Value.absent(),
+          }) =>
+              LocalFavoriteTagCompanion(
+            id: id,
+            tag: tag,
+            blockedOnEhSite: blockedOnEhSite,
+            insertTime: insertTime,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required String tag,
+            Value<bool> blockedOnEhSite = const Value.absent(),
+            required DateTime insertTime,
+          }) =>
+              LocalFavoriteTagCompanion.insert(
+            id: id,
+            tag: tag,
+            blockedOnEhSite: blockedOnEhSite,
+            insertTime: insertTime,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$LocalFavoriteTagTableProcessedTableManager = ProcessedTableManager<
+    _$AppDb,
+    $LocalFavoriteTagTable,
+    LocalFavoriteTagData,
+    $$LocalFavoriteTagTableFilterComposer,
+    $$LocalFavoriteTagTableOrderingComposer,
+    $$LocalFavoriteTagTableAnnotationComposer,
+    $$LocalFavoriteTagTableCreateCompanionBuilder,
+    $$LocalFavoriteTagTableUpdateCompanionBuilder,
+    (
+      LocalFavoriteTagData,
+      BaseReferences<_$AppDb, $LocalFavoriteTagTable, LocalFavoriteTagData>
+    ),
+    LocalFavoriteTagData,
+    PrefetchHooks Function()>;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -10488,4 +10922,6 @@ class $AppDbManager {
       $$BlockRuleTableTableManager(_db, _db.blockRule);
   $$LocalConfigTableTableManager get localConfig =>
       $$LocalConfigTableTableManager(_db, _db.localConfig);
+  $$LocalFavoriteTagTableTableManager get localFavoriteTag =>
+      $$LocalFavoriteTagTableTableManager(_db, _db.localFavoriteTag);
 }
