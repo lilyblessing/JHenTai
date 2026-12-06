@@ -4,6 +4,7 @@ import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
 import 'package:jhentai/src/extension/get_logic_extension.dart';
 import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/log.dart';
+import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/eh_alert_dialog.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
@@ -29,11 +30,35 @@ class ManageLocalFavoritePageLogic extends GetxController {
       state.loadingState = tags.isEmpty
           ? LoadingState.noData
           : LoadingState.success;
+      await _resolveTranslations(tags);
     } catch (e) {
       log.error('Get local favorite tags failed', e);
       state.loadingState = LoadingState.error;
     }
     updateSafely([bodyId]);
+  }
+
+  /// v2: resolve translations for the ListTile titles (tag_sets_page _Tag style).
+  /// Failure of a single lookup must not break the list — fall back to null.
+  Future<void> _resolveTranslations(List<LocalFavoriteTagData> tags) async {
+    Map<String, TagData?> translations = {};
+    for (LocalFavoriteTagData t in tags) {
+      int i = t.tag.indexOf(':');
+      if (i <= 0 || i == t.tag.length - 1) {
+        translations[t.tag] = null;
+        continue;
+      }
+      try {
+        translations[t.tag] = await tagTranslationService.getTagTranslation(
+          t.tag.substring(0, i),
+          t.tag.substring(i + 1),
+        );
+      } catch (e) {
+        log.error('Translate local favorite tag failed, tag:${t.tag}', e);
+        translations[t.tag] = null;
+      }
+    }
+    state.translations = translations;
   }
 
   Future<void> handleDeleteTag(String tag) async {
@@ -45,7 +70,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
     }
 
     try {
-      await LocalFavoriteTagDao.deleteTag(tag);
+      await localFavoriteService.removeFavoriteTag(tag);
     } catch (e) {
       log.error('Delete local favorite tag failed', e);
     }
@@ -74,6 +99,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
       for (String tag in newTags) {
         await LocalFavoriteTagDao.insertIfAbsent(tag);
       }
+      await localFavoriteService.refreshFavoriteCache();
 
       /// step2: detect ban words serially, cooperative cancel per request round
       List<String> bannedTags = await localFavoriteService.detectBannedTags(

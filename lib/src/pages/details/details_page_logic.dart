@@ -43,6 +43,7 @@ import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/setting/favorite_setting.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_util.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/utils/screen_size_util.dart';
 import 'package:jhentai/src/utils/snack_util.dart';
@@ -236,6 +237,14 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
     await tagTranslationService.translateTagsIfNeeded(state.galleryDetails!.tags);
 
     _addColor2WatchedTags(state.galleryDetails!.tags);
+
+    /// v2: local favorite coloring comes after server-side watched coloring,
+    /// so tags already colored by _addColor2WatchedTags keep their color.
+    for (List<GalleryTag> tags in state.galleryDetails!.tags.values) {
+      for (GalleryTag tag in tags) {
+        addColor2LocalFavoriteTag(tag);
+      }
+    }
 
     state.galleryDetails!.comments = await localBlockRuleService.executeRules(state.galleryDetails!.comments);
 

@@ -726,6 +726,7 @@ class ru_RU {
       'localFavoriteNamespaceInvalid': 'У тега нет namespace, добавление невозможно',
       'localFavoriteRedetect': 'Проверить все заново',
       'localFavoriteGoManage': 'Настроить',
+      'localFavoriteAlreadyAdded': 'Уже в локальном списке избранного',
       'history': 'История',
       'keyword': 'Ключевое слово',
       'orderBy': 'Сортировать по',

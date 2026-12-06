@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:jhentai/src/config/ui_config.dart';
 import 'package:jhentai/src/database/database.dart';
 import 'package:jhentai/src/enum/eh_namespace.dart';
@@ -68,9 +67,22 @@ class ManageLocalFavoritePage extends StatelessWidget {
       builder: (_) {
         Widget list = state.loadingState == LoadingState.noData
             ? Center(
-                child: Text(
-                  'localFavoriteEmpty'.tr,
-                  textAlign: TextAlign.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'localFavoriteEmpty'.tr,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'localFavoriteAddTag'.tr,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: UIConfig.galleryCardTextColor(context),
+                      ),
+                    ),
+                  ],
                 ),
               )
             : state.loadingState == LoadingState.error
@@ -82,6 +94,8 @@ class ManageLocalFavoritePage extends StatelessWidget {
               )
             : state.loadingState == LoadingState.success
             ? ListView.builder(
+                itemExtent: 64,
+                scrollCacheExtent: ScrollCacheExtent.pixels(3000),
                 padding: const EdgeInsets.only(bottom: 80),
                 itemCount: state.tags.length,
                 itemBuilder: (_, int index) =>
@@ -146,13 +160,29 @@ class ManageLocalFavoritePage extends StatelessWidget {
     );
   }
 
+  /// v2: ListTile list styled after tag_sets_page.dart `_Tag` (:271-309):
+  /// leading colored icon, translated `namespace:key` title with the original
+  /// key as subtitle, trailing delete action.
   Widget _buildTagItem(BuildContext context, LocalFavoriteTagData tagData) {
+    TagData? translation = state.translations[tagData.tag];
+    bool translated = translation?.translatedNamespace != null;
+
     return ListTile(
-      title: Text(tagData.tag),
-      subtitle: Text(
-        DateFormat('yyyy-MM-dd HH:mm').format(tagData.insertTime),
-        style: const TextStyle(fontSize: 12),
+      dense: true,
+      leading: Icon(
+        tagData.blockedOnEhSite ? Icons.visibility_off : Icons.favorite,
+        color: tagData.blockedOnEhSite
+            ? UIConfig.ehHiddenTagDefaultBackGroundColor
+            : UIConfig.ehWatchedTagDefaultBackGroundColor,
       ),
+      title: Text(
+        translated
+            ? '${translation!.translatedNamespace}:${translation.tagName ?? translation.key}'
+            : tagData.tag,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: translated ? Text(tagData.tag, maxLines: 1, overflow: TextOverflow.ellipsis) : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

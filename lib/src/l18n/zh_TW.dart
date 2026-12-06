@@ -717,6 +717,7 @@ class zh_TW {
       'localFavoriteNamespaceInvalid': '標籤缺少 namespace，無法新增',
       'localFavoriteRedetect': '全部重新檢測',
       'localFavoriteGoManage': '去配置',
+      'localFavoriteAlreadyAdded': '已在本地關注清單中',
       'history': '歷史紀錄',
       'keyword': '關鍵字',
       'orderBy': '排序',

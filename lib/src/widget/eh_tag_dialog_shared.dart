@@ -25,6 +25,7 @@ import '../database/database.dart';
 import '../model/gallery_tag.dart';
 import '../model/tag_set.dart';
 import '../network/eh_request.dart';
+import '../service/local_favorite_service.dart';
 import '../setting/user_setting.dart';
 import '../service/log.dart';
 import '../utils/color_util.dart';
@@ -68,6 +69,7 @@ mixin EHTagVoteLogicMixin<T extends StatefulWidget> on State<T> implements Login
   LoadingState voteDownState = LoadingState.idle;
   LoadingState addWatchedTagState = LoadingState.idle;
   LoadingState addHiddenTagState = LoadingState.idle;
+  LoadingState addLocalFavoriteTagState = LoadingState.idle;
 
   bool? currentVote;
 
@@ -365,6 +367,31 @@ mixin EHTagVoteLogicMixin<T extends StatefulWidget> on State<T> implements Login
     });
 
     toast('deleteTagSuccess'.tr);
+  }
+
+  /// v2: add the tag to the local favorite list (device-side, DB-backed).
+  /// Pure local operation — no login / token required, unlike [doAddNewTagSet].
+  Future<void> doFollowLocalFavorite() async {
+    if (addLocalFavoriteTagState == LoadingState.loading) {
+      return;
+    }
+
+    if (localFavoriteService.isFavorite(tagData)) {
+      toast('localFavoriteAlreadyAdded'.tr);
+      return;
+    }
+
+    setStateSafely(() => addLocalFavoriteTagState = LoadingState.loading);
+
+    bool added = await localFavoriteService.addFavoriteTag(tagData);
+
+    if (!added) {
+      setStateSafely(() => addLocalFavoriteTagState = LoadingState.idle);
+      return;
+    }
+
+    setStateSafely(() => addLocalFavoriteTagState = LoadingState.success);
+    toast('success'.tr);
   }
 
   Future<void> doAddNewTagSet(int tagSetNumber, bool watch, {int? previousTagSetNo}) async {

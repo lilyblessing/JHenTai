@@ -717,6 +717,7 @@ class zh_CN {
       'localFavoriteNamespaceInvalid': '标签缺少 namespace，无法添加',
       'localFavoriteRedetect': '全部重新检测',
       'localFavoriteGoManage': '去配置',
+      'localFavoriteAlreadyAdded': '已在本地关注列表中',
       'history': '历史',
       'keyword': '关键词',
       'orderBy': '排序',

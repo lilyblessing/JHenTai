@@ -718,6 +718,7 @@ class pt_BR {
       'localFavoriteNamespaceInvalid': 'Tag sem namespace, não é possível adicionar',
       'localFavoriteRedetect': 'Detectar tudo novamente',
       'localFavoriteGoManage': 'Configurar',
+      'localFavoriteAlreadyAdded': 'Já está na sua lista de favoritos local',
       'history': 'História',
       'keyword': 'Palavra-chave',
       'orderBy': 'Order by',

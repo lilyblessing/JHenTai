@@ -25,6 +25,7 @@ import '../../service/local_block_rule_service.dart';
 import '../../service/tag_translation_service.dart';
 import '../../setting/user_setting.dart';
 import '../../utils/eh_spider_parser.dart';
+import '../../utils/local_favorite_tag_util.dart';
 import '../../service/log.dart';
 import '../../utils/route_util.dart';
 import '../../utils/snack_util.dart';
@@ -420,6 +421,10 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
     }
 
     await _translateGalleryTagsIfNeeded(galleries);
+
+    /// local favorite tag coloring (v2): applies to ALL list pages
+    /// (home / search / popular / ranklist / favorite / watched)
+    addColor2LocalFavoriteTags(galleries);
 
     List<Gallery> filteredGalleries = await _filterByBlockingRules(galleries);
 

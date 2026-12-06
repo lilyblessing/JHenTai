@@ -717,6 +717,7 @@ class en_US {
       'localFavoriteNamespaceInvalid': 'Tag has no namespace and cannot be added',
       'localFavoriteRedetect': 'Re-detect all',
       'localFavoriteGoManage': 'Configure',
+      'localFavoriteAlreadyAdded': 'Already in your local favorite list',
       'history': 'History',
       'keyword': 'Keyword',
       'orderBy': 'Order by',

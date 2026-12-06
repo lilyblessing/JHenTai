@@ -717,6 +717,7 @@ class ko_KR {
       'localFavoriteNamespaceInvalid': '태그에 namespace가 없어 추가할 수 없습니다',
       'localFavoriteRedetect': '모두 다시 감지',
       'localFavoriteGoManage': '설정하러 가기',
+      'localFavoriteAlreadyAdded': '이미 로컬 즐겨찾기 목록에 있습니다',
       'history': '방문 기록',
       'keyword': '키워드',
       'orderBy': 'Order by',

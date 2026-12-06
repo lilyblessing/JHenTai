@@ -140,6 +140,65 @@ class LocalFavoriteService {
     return all.where((t) => !t.blockedOnEhSite).toList();
   }
 
+  /// v2: in-memory snapshot of all local favorite tags for synchronous lookups.
+  ///
+  /// Coloring happens on synchronous paths (`postHandleNewGalleries`, detail
+  /// page parsing) where awaiting the DB per tag is not viable — the snapshot
+  /// is loaded once by [refreshFavoriteCache]. Elements are lowercase
+  /// 'namespace:key' strings.
+  Set<String> _favoriteTagKeys = {};
+
+  Set<String> get favoriteTagKeys => _favoriteTagKeys;
+
+  /// Whether [tagData] is in the local favorite snapshot (case-insensitive
+  /// 'namespace:key' comparison). Synchronous, never awaits the DB.
+  bool isFavorite(TagData tagData) {
+    return _favoriteTagKeys.contains('${tagData.namespace}:${tagData.key}'.toLowerCase());
+  }
+
+  /// Reload the snapshot from DB. MUST be called: at app startup (see
+  /// main.dart), and after every insert / delete of a favorite tag.
+  Future<void> refreshFavoriteCache() async {
+    try {
+      List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+      _favoriteTagKeys = all.map((t) => t.tag.toLowerCase()).toSet();
+    } catch (e) {
+      log.error('LocalFavoriteService refreshFavoriteCache failed', e);
+    }
+  }
+
+  /// v2: insert a tag into local favorites ('namespace:key'), refresh the
+  /// snapshot afterwards. Returns whether a new row was inserted (false when
+  /// the tag already exists or input is invalid).
+  Future<bool> addFavoriteTag(TagData tagData) async {
+    if (tagData.namespace.isEmpty) {
+      return false;
+    }
+
+    String tag = '${tagData.namespace}:${tagData.key}';
+    try {
+      int rows = await LocalFavoriteTagDao.insertIfAbsent(tag);
+      await refreshFavoriteCache();
+      return rows > 0;
+    } catch (e) {
+      log.error('LocalFavoriteService addFavoriteTag failed, tag:$tag', e);
+      return false;
+    }
+  }
+
+  /// v2: remove a tag ('namespace:key') from local favorites, refresh the
+  /// snapshot afterwards. Returns whether a row was deleted.
+  Future<bool> removeFavoriteTag(String tag) async {
+    try {
+      int rows = await LocalFavoriteTagDao.deleteTag(tag);
+      await refreshFavoriteCache();
+      return rows > 0;
+    } catch (e) {
+      log.error('LocalFavoriteService removeFavoriteTag failed, tag:$tag', e);
+      return false;
+    }
+  }
+
   /// §4.5.3 Batch banned-word detection.
   ///
   /// Returns the list of detected banned tags (confirmed only). Detected tags

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/widget/eh_tag_dialog_desktop_actions.dart';
 
 import '../database/database.dart';
@@ -80,7 +81,9 @@ class _EHTagDialogState extends State<EHTagDialog> with EHTagVoteLogicMixin<EHTa
               voteDownState: voteDownState,
               addWatchedTagState: addWatchedTagState,
               addHiddenTagState: addHiddenTagState,
+              addLocalFavoriteTagState: addLocalFavoriteTagState,
               tagInfo: findOnlineTag(),
+              isLocalFavorite: localFavoriteService.isFavorite(tagData),
               onVoteUp: () => vote(isVotingUp: true),
               onVoteDown: () => vote(isVotingUp: false),
               onFollow: () {
@@ -99,6 +102,7 @@ class _EHTagDialogState extends State<EHTagDialog> with EHTagVoteLogicMixin<EHTa
                   handleAddTagToSet(watch: false);
                 }
               },
+              onFollowLocalFavorite: doFollowLocalFavorite,
               onGotoTagSets: gotoTagSets,
             ),
           ],

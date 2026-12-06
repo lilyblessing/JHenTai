@@ -57,7 +57,7 @@ class SettingPreferencePage extends StatelessWidget {
               _buildUseBuiltInBlockedUsers(),
               _buildConfirmDestructiveActions(),
               _buildBlockRules(),
-              _buildLocalFavoriteDebugEntry(),
+              _buildLocalFavoriteManageEntry(),
             ],
           ).withListTileTheme(context),
         ),
@@ -453,13 +453,12 @@ class SettingPreferencePage extends StatelessWidget {
     );
   }
 
-  /// 临时调试入口：本地关注（正式版删除，不进 l18n）
-  Widget _buildLocalFavoriteDebugEntry() {
+  /// v2: 本地关注管理入口（独立浏览页已并入「关注」页，只保留管理页）
+  Widget _buildLocalFavoriteManageEntry() {
     return ListTile(
-      title: const Text('测试'),
-      subtitle: const Text('临时调试入口：本地关注'),
+      title: Text('localFavoriteManage'.tr),
       trailing: const Icon(Icons.keyboard_arrow_right),
-      onTap: () => toRoute(Routes.localFavorite),
+      onTap: () => toRoute(Routes.localFavoriteManage),
     );
   }
 
