@@ -64,8 +64,14 @@ class ManageLocalFavoritePage extends StatelessWidget {
   }
 
   Widget _buildBody(BuildContext context) {
+    /// 🔴 必须传 `init: logic`：本 logic 是用 **tag** 注册的（见构造函数里的
+    /// `Get.put(..., tag: tag)`），GetBuilder 不带 init 时会 `Get.find<T>()`（无 tag）
+    /// 找不到实例 → builder 直接不执行，页面主体一片空白且后续 updateSafely 不刷新。
+    /// 先例：search_page_mobile_v2.dart:34-36、v1 的 local_favorite_page.dart:51-54。
     return GetBuilder<ManageLocalFavoritePageLogic>(
       id: logic.bodyId,
+      global: false,
+      init: logic,
       builder: (_) {
         Widget list = state.loadingState == LoadingState.noData
             ? Center(

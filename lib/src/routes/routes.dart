@@ -204,11 +204,14 @@ class Routes {
       transition: defaultTransition,
       side: Side.left,
     ),
+    /// 设置子页：与 blockingRules / tagSets 完全同构 —— 不写 `side`（EHPage
+    /// 默认 `Side.right`, eh_page.dart:25），`offAllBefore: false` 保留右栏栈，
+    /// 并挂 Esc/第五键返回包装（.withEscOrFifthButton2BackRightRoute）。
     EHPage(
       name: localFavoriteManage,
-      page: () => ManageLocalFavoritePage(),
+      page: () => ManageLocalFavoritePage().withEscOrFifthButton2BackRightRoute(),
       transition: defaultTransition,
-      side: Side.left,
+      offAllBefore: false,
     ),
     EHPage(
       name: ranklist,
