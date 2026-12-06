@@ -6813,6 +6813,11 @@ class $LocalFavoriteTagTable extends LocalFavoriteTag
       defaultConstraints: GeneratedColumn.constraintIsAlways(
           'CHECK ("blocked_on_eh_site" IN (0, 1))'),
       defaultValue: const Constant(false));
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+      'color', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _insertTimeMeta =
       const VerificationMeta('insertTime');
   @override
@@ -6820,7 +6825,8 @@ class $LocalFavoriteTagTable extends LocalFavoriteTag
       'insert_time', aliasedName, false,
       type: DriftSqlType.dateTime, requiredDuringInsert: true);
   @override
-  List<GeneratedColumn> get $columns => [id, tag, blockedOnEhSite, insertTime];
+  List<GeneratedColumn> get $columns =>
+      [id, tag, blockedOnEhSite, color, insertTime];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -6847,6 +6853,10 @@ class $LocalFavoriteTagTable extends LocalFavoriteTag
           blockedOnEhSite.isAcceptableOrUnknown(
               data['blocked_on_eh_site']!, _blockedOnEhSiteMeta));
     }
+    if (data.containsKey('color')) {
+      context.handle(
+          _colorMeta, color.isAcceptableOrUnknown(data['color']!, _colorMeta));
+    }
     if (data.containsKey('insert_time')) {
       context.handle(
           _insertTimeMeta,
@@ -6870,6 +6880,8 @@ class $LocalFavoriteTagTable extends LocalFavoriteTag
           .read(DriftSqlType.string, data['${effectivePrefix}tag'])!,
       blockedOnEhSite: attachedDatabase.typeMapping.read(
           DriftSqlType.bool, data['${effectivePrefix}blocked_on_eh_site'])!,
+      color: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}color']),
       insertTime: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}insert_time'])!,
     );
@@ -6890,11 +6902,15 @@ class LocalFavoriteTagData extends DataClass
 
   /// Tag is blocked (unsearchable) on E-Hentai site itself.
   final bool blockedOnEhSite;
+
+  /// Per-tag highlight color (ARGB int). null = use the default watched color.
+  final int? color;
   final DateTime insertTime;
   const LocalFavoriteTagData(
       {required this.id,
       required this.tag,
       required this.blockedOnEhSite,
+      this.color,
       required this.insertTime});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6902,6 +6918,9 @@ class LocalFavoriteTagData extends DataClass
     map['id'] = Variable<int>(id);
     map['tag'] = Variable<String>(tag);
     map['blocked_on_eh_site'] = Variable<bool>(blockedOnEhSite);
+    if (!nullToAbsent || color != null) {
+      map['color'] = Variable<int>(color);
+    }
     map['insert_time'] = Variable<DateTime>(insertTime);
     return map;
   }
@@ -6911,6 +6930,8 @@ class LocalFavoriteTagData extends DataClass
       id: Value(id),
       tag: Value(tag),
       blockedOnEhSite: Value(blockedOnEhSite),
+      color:
+          color == null && nullToAbsent ? const Value.absent() : Value(color),
       insertTime: Value(insertTime),
     );
   }
@@ -6922,6 +6943,7 @@ class LocalFavoriteTagData extends DataClass
       id: serializer.fromJson<int>(json['id']),
       tag: serializer.fromJson<String>(json['tag']),
       blockedOnEhSite: serializer.fromJson<bool>(json['blockedOnEhSite']),
+      color: serializer.fromJson<int?>(json['color']),
       insertTime: serializer.fromJson<DateTime>(json['insertTime']),
     );
   }
@@ -6932,6 +6954,7 @@ class LocalFavoriteTagData extends DataClass
       'id': serializer.toJson<int>(id),
       'tag': serializer.toJson<String>(tag),
       'blockedOnEhSite': serializer.toJson<bool>(blockedOnEhSite),
+      'color': serializer.toJson<int?>(color),
       'insertTime': serializer.toJson<DateTime>(insertTime),
     };
   }
@@ -6940,11 +6963,13 @@ class LocalFavoriteTagData extends DataClass
           {int? id,
           String? tag,
           bool? blockedOnEhSite,
+          Value<int?> color = const Value.absent(),
           DateTime? insertTime}) =>
       LocalFavoriteTagData(
         id: id ?? this.id,
         tag: tag ?? this.tag,
         blockedOnEhSite: blockedOnEhSite ?? this.blockedOnEhSite,
+        color: color.present ? color.value : this.color,
         insertTime: insertTime ?? this.insertTime,
       );
   LocalFavoriteTagData copyWithCompanion(LocalFavoriteTagCompanion data) {
@@ -6954,6 +6979,7 @@ class LocalFavoriteTagData extends DataClass
       blockedOnEhSite: data.blockedOnEhSite.present
           ? data.blockedOnEhSite.value
           : this.blockedOnEhSite,
+      color: data.color.present ? data.color.value : this.color,
       insertTime:
           data.insertTime.present ? data.insertTime.value : this.insertTime,
     );
@@ -6965,13 +6991,14 @@ class LocalFavoriteTagData extends DataClass
           ..write('id: $id, ')
           ..write('tag: $tag, ')
           ..write('blockedOnEhSite: $blockedOnEhSite, ')
+          ..write('color: $color, ')
           ..write('insertTime: $insertTime')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, tag, blockedOnEhSite, insertTime);
+  int get hashCode => Object.hash(id, tag, blockedOnEhSite, color, insertTime);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6979,6 +7006,7 @@ class LocalFavoriteTagData extends DataClass
           other.id == this.id &&
           other.tag == this.tag &&
           other.blockedOnEhSite == this.blockedOnEhSite &&
+          other.color == this.color &&
           other.insertTime == this.insertTime);
 }
 
@@ -6986,17 +7014,20 @@ class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
   final Value<int> id;
   final Value<String> tag;
   final Value<bool> blockedOnEhSite;
+  final Value<int?> color;
   final Value<DateTime> insertTime;
   const LocalFavoriteTagCompanion({
     this.id = const Value.absent(),
     this.tag = const Value.absent(),
     this.blockedOnEhSite = const Value.absent(),
+    this.color = const Value.absent(),
     this.insertTime = const Value.absent(),
   });
   LocalFavoriteTagCompanion.insert({
     this.id = const Value.absent(),
     required String tag,
     this.blockedOnEhSite = const Value.absent(),
+    this.color = const Value.absent(),
     required DateTime insertTime,
   })  : tag = Value(tag),
         insertTime = Value(insertTime);
@@ -7004,12 +7035,14 @@ class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
     Expression<int>? id,
     Expression<String>? tag,
     Expression<bool>? blockedOnEhSite,
+    Expression<int>? color,
     Expression<DateTime>? insertTime,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (tag != null) 'tag': tag,
       if (blockedOnEhSite != null) 'blocked_on_eh_site': blockedOnEhSite,
+      if (color != null) 'color': color,
       if (insertTime != null) 'insert_time': insertTime,
     });
   }
@@ -7018,11 +7051,13 @@ class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
       {Value<int>? id,
       Value<String>? tag,
       Value<bool>? blockedOnEhSite,
+      Value<int?>? color,
       Value<DateTime>? insertTime}) {
     return LocalFavoriteTagCompanion(
       id: id ?? this.id,
       tag: tag ?? this.tag,
       blockedOnEhSite: blockedOnEhSite ?? this.blockedOnEhSite,
+      color: color ?? this.color,
       insertTime: insertTime ?? this.insertTime,
     );
   }
@@ -7039,6 +7074,9 @@ class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
     if (blockedOnEhSite.present) {
       map['blocked_on_eh_site'] = Variable<bool>(blockedOnEhSite.value);
     }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
+    }
     if (insertTime.present) {
       map['insert_time'] = Variable<DateTime>(insertTime.value);
     }
@@ -7051,6 +7089,7 @@ class LocalFavoriteTagCompanion extends UpdateCompanion<LocalFavoriteTagData> {
           ..write('id: $id, ')
           ..write('tag: $tag, ')
           ..write('blockedOnEhSite: $blockedOnEhSite, ')
+          ..write('color: $color, ')
           ..write('insertTime: $insertTime')
           ..write(')'))
         .toString();
@@ -10737,6 +10776,7 @@ typedef $$LocalFavoriteTagTableCreateCompanionBuilder
   Value<int> id,
   required String tag,
   Value<bool> blockedOnEhSite,
+  Value<int?> color,
   required DateTime insertTime,
 });
 typedef $$LocalFavoriteTagTableUpdateCompanionBuilder
@@ -10744,6 +10784,7 @@ typedef $$LocalFavoriteTagTableUpdateCompanionBuilder
   Value<int> id,
   Value<String> tag,
   Value<bool> blockedOnEhSite,
+  Value<int?> color,
   Value<DateTime> insertTime,
 });
 
@@ -10765,6 +10806,9 @@ class $$LocalFavoriteTagTableFilterComposer
   ColumnFilters<bool> get blockedOnEhSite => $composableBuilder(
       column: $table.blockedOnEhSite,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get color => $composableBuilder(
+      column: $table.color, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get insertTime => $composableBuilder(
       column: $table.insertTime, builder: (column) => ColumnFilters(column));
@@ -10789,6 +10833,9 @@ class $$LocalFavoriteTagTableOrderingComposer
       column: $table.blockedOnEhSite,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get color => $composableBuilder(
+      column: $table.color, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get insertTime => $composableBuilder(
       column: $table.insertTime, builder: (column) => ColumnOrderings(column));
 }
@@ -10810,6 +10857,9 @@ class $$LocalFavoriteTagTableAnnotationComposer
 
   GeneratedColumn<bool> get blockedOnEhSite => $composableBuilder(
       column: $table.blockedOnEhSite, builder: (column) => column);
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
 
   GeneratedColumn<DateTime> get insertTime => $composableBuilder(
       column: $table.insertTime, builder: (column) => column);
@@ -10844,24 +10894,28 @@ class $$LocalFavoriteTagTableTableManager extends RootTableManager<
             Value<int> id = const Value.absent(),
             Value<String> tag = const Value.absent(),
             Value<bool> blockedOnEhSite = const Value.absent(),
+            Value<int?> color = const Value.absent(),
             Value<DateTime> insertTime = const Value.absent(),
           }) =>
               LocalFavoriteTagCompanion(
             id: id,
             tag: tag,
             blockedOnEhSite: blockedOnEhSite,
+            color: color,
             insertTime: insertTime,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required String tag,
             Value<bool> blockedOnEhSite = const Value.absent(),
+            Value<int?> color = const Value.absent(),
             required DateTime insertTime,
           }) =>
               LocalFavoriteTagCompanion.insert(
             id: id,
             tag: tag,
             blockedOnEhSite: blockedOnEhSite,
+            color: color,
             insertTime: insertTime,
           ),
           withReferenceMapper: (p0) => p0
