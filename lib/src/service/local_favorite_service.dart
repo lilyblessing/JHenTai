@@ -153,6 +153,14 @@ class LocalFavoriteService {
 
   Set<String> get favoriteTagKeys => _favoriteTagKeys;
 
+  /// Per-tag custom colors, lowercase 'namespace:key' → ARGB int.
+  /// Missing entry = use the default watched color.
+  Map<String, int> _favoriteTagColors = {};
+
+  /// Custom color of a stored 'namespace:key' tag, or null (use default).
+  /// Synchronous — coloring runs on build paths and must not await the DB.
+  int? colorOf(String tag) => _favoriteTagColors[tag.toLowerCase()];
+
   /// Whether [tagData] is in the local favorite snapshot (case-insensitive
   /// 'namespace:key' comparison). Synchronous, never awaits the DB.
   bool isFavorite(TagData tagData) {
@@ -168,6 +176,10 @@ class LocalFavoriteService {
     try {
       List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
       _favoriteTagKeys = all.map((t) => t.tag.toLowerCase()).toSet();
+      _favoriteTagColors = {
+        for (LocalFavoriteTagData t in all)
+          if (t.color != null) t.tag.toLowerCase(): t.color!,
+      };
     } catch (e) {
       log.error('LocalFavoriteService refreshFavoriteCache failed', e);
     }

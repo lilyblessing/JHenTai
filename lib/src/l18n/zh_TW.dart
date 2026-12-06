@@ -718,6 +718,7 @@ class zh_TW {
       'localFavoriteRedetect': '全部重新檢測',
       'localFavoriteGoManage': '去配置',
       'localFavoriteAlreadyAdded': '已在本地關注清單中',
+      'localFavoriteTagColor': '標籤顏色',
       'history': '歷史紀錄',
       'keyword': '關鍵字',
       'orderBy': '排序',

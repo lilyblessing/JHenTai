@@ -14,6 +14,7 @@ import 'package:jhentai/src/utils/eh_spider_parser.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/utils/uuid_util.dart';
 import 'package:jhentai/src/widget/eh_alert_dialog.dart';
+import 'package:jhentai/src/widget/eh_tag_edit_dialog.dart';
 import 'package:jhentai/src/widget/eh_search_config_dialog.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
 import 'package:throttling/throttling.dart';
@@ -46,8 +47,35 @@ class ManageLocalFavoritePage extends StatelessWidget {
       backgroundColor: UIConfig.backGroundColor(context),
       appBar: AppBar(
         centerTitle: true,
-        title: Text('localFavoriteManage'.tr),
+        /// 搜索态与标题切换，照 tag_sets_page.dart:31-49 的同款写法
+        title: GetBuilder<ManageLocalFavoritePageLogic>(
+          id: ManageLocalFavoritePageState.titleId,
+          global: false,
+          init: logic,
+          builder: (_) => state.searchMode
+              ? TextField(
+                  controller: state.searchController,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'search'.tr,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onChanged: logic.updateSearchKeyword,
+                )
+              : Text('localFavoriteManage'.tr),
+        ),
         actions: [
+          GetBuilder<ManageLocalFavoritePageLogic>(
+            id: ManageLocalFavoritePageState.searchId,
+            global: false,
+            init: logic,
+            builder: (_) => IconButton(
+              icon: Icon(state.searchMode ? Icons.close : Icons.search),
+              onPressed: state.searchMode ? logic.exitSearchMode : logic.enterSearchMode,
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'localFavoriteRedetect'.tr,
@@ -105,9 +133,9 @@ class ManageLocalFavoritePage extends StatelessWidget {
                 itemExtent: 64,
                 scrollCacheExtent: ScrollCacheExtent.pixels(3000),
                 padding: const EdgeInsets.only(bottom: 80),
-                itemCount: state.tags.length,
+                itemCount: logic.filteredTags.length,
                 itemBuilder: (_, int index) =>
-                    _buildTagItem(context, state.tags[index]),
+                    _buildTagItem(context, logic.filteredTags[index]),
               )
             : Center(child: UIConfig.loadingAnimation(context));
 
@@ -208,12 +236,45 @@ class ManageLocalFavoritePage extends StatelessWidget {
               ),
             ),
           IconButton(
+            icon: Icon(
+              Icons.palette_outlined,
+              size: 20,
+              color: tagData.color == null ? null : Color(tagData.color!),
+            ),
+            tooltip: 'localFavoriteTagColor'.tr,
+            onPressed: () => _pickTagColor(context, tagData),
+          ),
+          IconButton(
             icon: const Icon(Icons.delete, size: 20),
             onPressed: () => logic.handleDeleteTag(tagData.tag),
           ),
         ],
       ),
     );
+  }
+
+  /// 逐 tag 改高亮色，照 tag_sets_page.dart:93-110 的取色写法：
+  /// 返回 null = 用户取消；返回 'default' = 恢复默认色；返回 Color = 自定义色。
+  Future<void> _pickTagColor(BuildContext context, LocalFavoriteTagData tagData) async {
+    Color current = tagData.color == null
+        ? UIConfig.ehWatchedTagDefaultBackGroundColor
+        : Color(tagData.color!);
+
+    dynamic result = await showDialog(
+      context: context,
+      builder: (context) => EHTagColorSettingDialog(initialColor: current),
+    );
+
+    if (result == null) {
+      return;
+    }
+    if (result == 'default') {
+      await logic.handleUpdateColor(tagData.tag, null);
+      return;
+    }
+    if (result is Color) {
+      await logic.handleUpdateColor(tagData.tag, result.toARGB32());
+    }
   }
 
   Future<void> _showAddTagBottomSheet(BuildContext context) async {

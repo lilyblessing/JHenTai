@@ -14,5 +14,8 @@ class LocalFavoriteTag extends Table {
   BoolColumn get blockedOnEhSite =>
       boolean().withDefault(const Constant(false))();
 
+  /// Per-tag highlight color (ARGB int). null = use the default watched color.
+  IntColumn get color => integer().nullable()();
+
   DateTimeColumn get insertTime => dateTime()();
 }

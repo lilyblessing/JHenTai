@@ -718,6 +718,7 @@ class en_US {
       'localFavoriteRedetect': 'Re-detect all',
       'localFavoriteGoManage': 'Configure',
       'localFavoriteAlreadyAdded': 'Already in your local favorite list',
+      'localFavoriteTagColor': 'Tag color',
       'history': 'History',
       'keyword': 'Keyword',
       'orderBy': 'Order by',

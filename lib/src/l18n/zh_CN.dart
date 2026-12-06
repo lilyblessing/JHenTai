@@ -718,6 +718,7 @@ class zh_CN {
       'localFavoriteRedetect': '全部重新检测',
       'localFavoriteGoManage': '去配置',
       'localFavoriteAlreadyAdded': '已在本地关注列表中',
+      'localFavoriteTagColor': '标签颜色',
       'history': '历史',
       'keyword': '关键词',
       'orderBy': '排序',

@@ -727,6 +727,7 @@ class ru_RU {
       'localFavoriteRedetect': 'Проверить все заново',
       'localFavoriteGoManage': 'Настроить',
       'localFavoriteAlreadyAdded': 'Уже в локальном списке избранного',
+      'localFavoriteTagColor': 'Цвет метки',
       'history': 'История',
       'keyword': 'Ключевое слово',
       'orderBy': 'Сортировать по',

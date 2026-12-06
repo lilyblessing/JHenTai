@@ -34,7 +34,12 @@ void addColor2LocalFavoriteTag(GalleryTag tag) {
     return;
   }
 
-  Color backGroundColor = UIConfig.ehWatchedTagDefaultBackGroundColor;
+  /// 逐 tag 自定义色优先（管理页可配），否则用与原生关注一致的默认色。
+  String storedTag =
+      '${tag.tagData.namespace}:${tag.tagData.key}';
+  int? custom = localFavoriteService.colorOf(storedTag);
+  Color backGroundColor =
+      custom != null ? Color(custom) : UIConfig.ehWatchedTagDefaultBackGroundColor;
   tag.backgroundColor = backGroundColor;
   tag.color = ThemeData.estimateBrightnessForColor(backGroundColor) == Brightness.light
       ? const Color.fromRGBO(9, 9, 9, 1)

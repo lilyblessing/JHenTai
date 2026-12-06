@@ -16,10 +16,61 @@ class ManageLocalFavoritePageLogic extends GetxController {
 
   final String bodyId = ManageLocalFavoritePageState.bodyId;
 
+  /// 按搜索词过滤（tag 串与翻译后的名字都参与匹配，对齐 tag_sets filteredTags）
+  List<LocalFavoriteTagData> get filteredTags {
+    String kw = state.searchKeyword.trim().toLowerCase();
+    if (kw.isEmpty) {
+      return state.tags;
+    }
+    return state.tags.where((t) {
+      if (t.tag.toLowerCase().contains(kw)) {
+        return true;
+      }
+      TagData? tr = state.translations[t.tag];
+      String? name = tr?.tagName;
+      return name != null && name.toLowerCase().contains(kw);
+    }).toList();
+  }
+
+  void enterSearchMode() {
+    state.searchMode = true;
+    updateSafely([bodyId, ManageLocalFavoritePageState.searchId, ManageLocalFavoritePageState.titleId]);
+  }
+
+  void exitSearchMode() {
+    state.searchMode = false;
+    state.searchKeyword = '';
+    state.searchController.clear();
+    updateSafely([bodyId, ManageLocalFavoritePageState.searchId, ManageLocalFavoritePageState.titleId]);
+  }
+
+  void updateSearchKeyword(String keyword) {
+    state.searchKeyword = keyword;
+    updateSafely([bodyId]);
+  }
+
+  /// 设置/清除某个 tag 的自定义高亮色（null = 回到默认色）
+  Future<void> handleUpdateColor(String tag, int? color) async {
+    try {
+      await LocalFavoriteTagDao.updateColor(tag, color);
+      await localFavoriteService.refreshFavoriteCache();
+      await getTags();
+    } catch (e) {
+      log.error('Update local favorite tag color failed, tag:$tag', e);
+      toast('failed'.tr);
+    }
+  }
+
   @override
   Future<void> onInit() async {
     super.onInit();
     await getTags();
+  }
+
+  @override
+  void onClose() {
+    state.searchController.dispose();
+    super.onClose();
   }
 
   Future<void> getTags() async {

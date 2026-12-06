@@ -719,6 +719,7 @@ class pt_BR {
       'localFavoriteRedetect': 'Detectar tudo novamente',
       'localFavoriteGoManage': 'Configurar',
       'localFavoriteAlreadyAdded': 'Já está na sua lista de favoritos local',
+      'localFavoriteTagColor': 'Cor da etiqueta',
       'history': 'História',
       'keyword': 'Palavra-chave',
       'orderBy': 'Order by',

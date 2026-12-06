@@ -68,7 +68,7 @@ class AppDb extends _$AppDb {
   AppDb() : super(_openConnection());
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration {
@@ -190,6 +190,19 @@ class AppDb extends _$AppDb {
             if (from < 26) {
               await m.createTable(localFavoriteTag);
               await m.createIndex(idxLocalFavoriteTagTag).ignoreDuplicateIndex();
+            }
+            if (from < 27) {
+              /// v26 建的表没有 color 列，老库升级时补上；新装库由 createTable
+              /// 自带该列，这里按 duplicate column 兜底（与 v25 同一写法）。
+              try {
+                await m.addColumn(localFavoriteTag, localFavoriteTag.color);
+              } on Exception catch (e) {
+                if (e.toString().contains('duplicate column name')) {
+                  log.warning('Ignore duplicate column name error: $e');
+                } else {
+                  rethrow;
+                }
+              }
             }
           });
         } on Exception catch (e) {

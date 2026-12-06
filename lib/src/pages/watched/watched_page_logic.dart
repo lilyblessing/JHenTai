@@ -273,9 +273,21 @@ class WatchedPageLogic extends BasePageLogic {
   Future<GalleryPageInfo> _requestLocalGalleryPage({required String localKeyword, String? nextGid}) async {
     GalleryPageInfo info;
     try {
+      /// 本地一路必须沿用用户在关注页设的**筛选条件**（分类 / 语言 / 评分 /
+      /// 页数等都在 `state.searchConfig` 上），只把检索串换成关注标签的 OR 组：
+      /// - `keyword` = OR 串；
+      /// - `tags` 清空，否则 `computeTagKeywords` 会再拼一层 AND；
+      /// - `searchType` 必须改回 gallery —— 关注页的 config 是 SearchType.watched，
+      ///   `toPath()` 会返回 `/watched`，本地 OR 查询打错端点。
+      SearchConfig localSearchConfig = state.searchConfig.copyWith(
+        searchType: SearchType.gallery,
+        keyword: localKeyword,
+        tags: [],
+      );
+
       info = await ehRequest.requestGalleryPage(
         nextGid: nextGid,
-        searchConfig: SearchConfig(keyword: localKeyword),
+        searchConfig: localSearchConfig,
         parser: EHSpiderParser.galleryPage2GalleryPageInfo,
       );
     } on EHSiteException catch (e) {

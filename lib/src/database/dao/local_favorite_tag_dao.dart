@@ -35,6 +35,12 @@ class LocalFavoriteTagDao {
     )..where((t) => t.tag.equals(tag))).get().then((value) => value.isNotEmpty);
   }
 
+  static Future<void> updateColor(String tag, int? color) {
+    return (appDb.update(appDb.localFavoriteTag)..where((t) => t.tag.equals(tag))).write(
+      LocalFavoriteTagCompanion(color: Value(color)),
+    );
+  }
+
   static Future<void> updateBlockedFlag(String tag, bool blocked) {
     return (appDb.update(appDb.localFavoriteTag)
           ..where((t) => t.tag.equals(tag)))
