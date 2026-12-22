@@ -93,6 +93,15 @@ class LocalFavoriteService {
     }
   }
 
+  /// 每次纯 OR 请求最多携带的 tag 数。
+  ///
+  /// 实测（2026-12-22 服务端探针）：EH 的 OR 检索在单次查询 tag 组合过重时会
+  /// bail，返回整站列表（约 20 万条、按发布时间最新的图，且 language / f_cats
+  /// 等约束被一并丢弃）。21 个 artist/group tag 一次性 OR → 209,332 条（垃圾）；
+  /// 按 6 个一组切成 4 组则分别 1003 / 626 / 1041 / 1344 条，正常返回。故本地
+  /// 关注一路必须分批请求。
+  static const int defaultOrBatchSize = 6;
+
   /// §4.2 Build pure-OR search keyword.
   ///
   /// Input tags are stored as 'namespace:key'. Output is like
@@ -116,6 +125,36 @@ class LocalFavoriteService {
       parts.add('~$namespace:"$key\$"');
     }
     return parts.join(' ');
+  }
+
+  /// 把 tag 列表切成多批（每批至多 [batchSize] 个合法 'namespace:key' tag）。
+  ///
+  /// 本地关注一路用它把「一次大 OR」拆成「多次小 OR」，避免触发服务端 bail。
+  /// 非法 tag（无冒号 / 冒号在开头 / 冒号在结尾）会被丢弃。无有效 tag 返回空列表。
+  List<List<String>> chunkTags(List<String> tags, {int batchSize = defaultOrBatchSize}) {
+    List<String> valid = [];
+    for (String tag in tags) {
+      int i = tag.indexOf(':');
+      if (i <= 0 || i == tag.length - 1) {
+        continue;
+      }
+      valid.add(tag);
+    }
+    if (valid.isEmpty) {
+      return [];
+    }
+    int size = batchSize < 1 ? 1 : batchSize;
+    List<List<String>> chunks = [];
+    for (int i = 0; i < valid.length; i += size) {
+      int end = i + size > valid.length ? valid.length : i + size;
+      chunks.add(valid.sublist(i, end));
+    }
+    return chunks;
+  }
+
+  /// [chunkTags] 的便捷封装：每批生成一个纯 OR 检索串。
+  List<String> buildSearchKeywordBatches(List<String> tags, {int batchSize = defaultOrBatchSize}) {
+    return chunkTags(tags, batchSize: batchSize).map((chunk) => buildSearchKeyword(chunk)).toList();
   }
 
   /// §4.5.2b Whether the tag's key (exact, case-insensitive) is in the builtin

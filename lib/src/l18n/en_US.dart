@@ -719,6 +719,8 @@ class en_US {
       'localFavoriteGoManage': 'Configure',
       'localFavoriteAlreadyAdded': 'Already in your local favorite list',
       'localFavoriteTagColor': 'Tag color',
+      'localFavoriteExportTags': 'Export tags',
+      'localFavoriteImportTags': 'Import tags',
       'history': 'History',
       'keyword': 'Keyword',
       'orderBy': 'Order by',

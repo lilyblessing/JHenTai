@@ -719,6 +719,8 @@ class zh_CN {
       'localFavoriteGoManage': '去配置',
       'localFavoriteAlreadyAdded': '已在本地关注列表中',
       'localFavoriteTagColor': '标签颜色',
+      'localFavoriteExportTags': '导出标签',
+      'localFavoriteImportTags': '导入标签',
       'history': '历史',
       'keyword': '关键词',
       'orderBy': '排序',

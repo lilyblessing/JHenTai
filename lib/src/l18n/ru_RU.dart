@@ -728,6 +728,8 @@ class ru_RU {
       'localFavoriteGoManage': 'Настроить',
       'localFavoriteAlreadyAdded': 'Уже в локальном списке избранного',
       'localFavoriteTagColor': 'Цвет метки',
+      'localFavoriteExportTags': 'Экспорт меток',
+      'localFavoriteImportTags': 'Импорт меток',
       'history': 'История',
       'keyword': 'Ключевое слово',
       'orderBy': 'Сортировать по',

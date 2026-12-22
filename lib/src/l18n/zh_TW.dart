@@ -719,6 +719,8 @@ class zh_TW {
       'localFavoriteGoManage': '去配置',
       'localFavoriteAlreadyAdded': '已在本地關注清單中',
       'localFavoriteTagColor': '標籤顏色',
+      'localFavoriteExportTags': '匯出標籤',
+      'localFavoriteImportTags': '匯入標籤',
       'history': '歷史紀錄',
       'keyword': '關鍵字',
       'orderBy': '排序',

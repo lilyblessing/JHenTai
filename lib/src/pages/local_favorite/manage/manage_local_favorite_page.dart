@@ -81,6 +81,26 @@ class ManageLocalFavoritePage extends StatelessWidget {
             tooltip: 'localFavoriteRedetect'.tr,
             onPressed: logic.handleRedetectAll,
           ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            itemBuilder: (_) => [
+              PopupMenuItem<String>(
+                value: 'export',
+                child: Text('localFavoriteExportTags'.tr),
+              ),
+              PopupMenuItem<String>(
+                value: 'import',
+                child: Text('localFavoriteImportTags'.tr),
+              ),
+            ],
+            onSelected: (String value) {
+              if (value == 'export') {
+                logic.handleExportTags();
+              } else if (value == 'import') {
+                logic.handleImportTags();
+              }
+            },
+          ),
         ],
       ),
       body: _buildBody(context),

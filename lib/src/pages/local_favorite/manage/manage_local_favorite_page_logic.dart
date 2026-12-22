@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:jhentai/src/database/database.dart';
 import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
 import 'package:jhentai/src/extension/get_logic_extension.dart';
@@ -245,6 +250,134 @@ class ManageLocalFavoritePageLogic extends GetxController {
       state.detectCancelRequested = false;
       updateSafely([bodyId]);
       await getTags();
+    }
+  }
+
+  /// 导出本地关注标签为 JSON：移动端直接带 bytes 走系统保存对话框，
+  /// 桌面端先选路径再写盘。用户取消（savedPath == null）不算失败。
+  Future<void> handleExportTags() async {
+    if (state.tags.isEmpty) {
+      toast('localFavoriteEmpty'.tr);
+      return;
+    }
+
+    String jsonStr = jsonEncode(
+      state.tags
+          .map(
+            (t) => {
+              'tag': t.tag,
+              'blockedOnEhSite': t.blockedOnEhSite,
+              'color': t.color,
+            },
+          )
+          .toList(),
+    );
+    String fileName =
+        'jhentai-local-favorite-tags-${DateFormat('yyyyMMddHHmmss').format(DateTime.now())}.json';
+
+    try {
+      if (GetPlatform.isMobile) {
+        String? savedPath = await FilePicker.platform.saveFile(
+          fileName: fileName,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+          bytes: utf8.encode(jsonStr),
+          lockParentWindow: true,
+        );
+        if (savedPath != null) {
+          log.info('Export local favorite tags to $savedPath success');
+          toast('success'.tr);
+        }
+      } else {
+        String? savedPath = await FilePicker.platform.saveFile(
+          fileName: fileName,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+          lockParentWindow: true,
+        );
+        if (savedPath == null) {
+          return;
+        }
+        await File(savedPath).writeAsString(jsonStr);
+        log.info('Export local favorite tags to $savedPath success');
+        toast('success'.tr);
+      }
+    } catch (e, s) {
+      log.error('Export local favorite tags failed', e, s);
+      toast('internalError'.tr);
+    }
+  }
+
+  /// 导入本地关注标签：支持两种 JSON 结构 —— List<String>（每项
+  /// 'namespace:key'）或 List<Map>（每项取 'tag'，可带 blockedOnEhSite /
+  /// color）。非法条目跳过并计数；入库后刷新缓存与列表。
+  Future<void> handleImportTags() async {
+    if (state.detecting) {
+      return;
+    }
+
+    state.detecting = true;
+    updateSafely([bodyId]);
+
+    try {
+      FilePickerResult? result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        allowCompression: false,
+      );
+      String? path = (result == null || result.files.isEmpty) ? null : result.files.first.path;
+      if (path == null) {
+        return;
+      }
+
+      String content = await File(path).readAsString();
+      List list = jsonDecode(content);
+
+      int imported = 0;
+      int skipped = 0;
+      for (Object item in list) {
+        String? tag;
+        bool blocked = false;
+        int? color;
+        if (item is String) {
+          tag = item;
+        } else if (item is Map) {
+          Object? tagValue = item['tag'];
+          if (tagValue is String) {
+            tag = tagValue;
+          }
+          blocked = item['blockedOnEhSite'] == true;
+          if (item['color'] is int) {
+            color = item['color'] as int;
+          }
+        }
+
+        int i = tag?.indexOf(':') ?? -1;
+        if (tag == null || i <= 0 || i == tag.length - 1) {
+          skipped++;
+          continue;
+        }
+
+        await LocalFavoriteTagDao.insertIfAbsent(tag);
+        if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
+          await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
+        }
+        if (color != null) {
+          await LocalFavoriteTagDao.updateColor(tag, color);
+        }
+        imported++;
+      }
+
+      await localFavoriteService.refreshFavoriteCache();
+      await getTags();
+      toast('success'.tr);
+      log.info('Import local favorite tags success: $imported, skipped: $skipped');
+    } catch (e, s) {
+      log.error('Import local favorite tags failed', e, s);
+      toast('internalError'.tr);
+    } finally {
+      state.detecting = false;
+      updateSafely([bodyId]);
     }
   }
 }

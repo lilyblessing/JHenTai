@@ -719,6 +719,8 @@ class ko_KR {
       'localFavoriteGoManage': '설정하러 가기',
       'localFavoriteAlreadyAdded': '이미 로컬 즐겨찾기 목록에 있습니다',
       'localFavoriteTagColor': '태그 색상',
+      'localFavoriteExportTags': '태그 내보내기',
+      'localFavoriteImportTags': '태그 가져오기',
       'history': '방문 기록',
       'keyword': '키워드',
       'orderBy': 'Order by',

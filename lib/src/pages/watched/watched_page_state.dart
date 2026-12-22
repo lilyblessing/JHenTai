@@ -23,7 +23,8 @@ class WatchedPageState extends BasePageState {
   /// `state.nextGid`（可能就是本哨兵）原样传给 getGalleryPage，覆写必须先剥掉。
   static const String mergeSentinel = 'watchedLocalMergeMore';
 
-  /// 本地关注一路的翻页游标（独立于服务端 watched 的 nextGid）
+  /// 本地关注一路的翻页游标（独立于服务端 watched 的 nextGid）。
+  /// 分批后该游标只对「当前批次」有效：换批时清零。
   String? localNextGid;
 
   /// 服务端 watched 一路的真实游标（state.nextGid 存的是哨兵值）
@@ -47,8 +48,17 @@ class WatchedPageState extends BasePageState {
   /// 从不生效，所以「同一画廊在 watched 与本地两路分属不同页」只能靠这里兜住。
   Set<int> emittedGids = {};
 
-  /// 上一次构建 OR 串用的 keyword，用于检测「本地关注标签变了」→ 模式切换
-  String? lastLocalKeyword;
+  /// 本地关注 tag 的分批（每批至多 6 个 tag）。
+  ///
+  /// EH 的 OR 检索在单次组合过重时会 bail（返回整站列表），所以本地一路必须
+  /// 分多批请求；这里保存当前这批分法，供逐批翻页使用。
+  List<List<String>> localTagChunks = [];
+
+  /// 当前正在翻页的批次下标（0-based），翻完换下一批。
+  int localChunkIndex = 0;
+
+  /// 上一次分批评用的签名（tag 变化 → 重新 arm 归并）。
+  String? localChunkSignature;
 
   /// 归并开始但未完整走完一轮（刷新中途失败 / 走过 jumpPage）。
   /// 下次进入归并时必须重置，且要拿当前已展示列表做去重种子，避免把第 0 页
@@ -65,6 +75,7 @@ class WatchedPageState extends BasePageState {
     localBuffer.clear();
     watchedFrontierTime = null;
     localFrontierTime = null;
+    localChunkIndex = 0;
     if (!keepEmitted) {
       emittedGids.clear();
     }

@@ -720,6 +720,8 @@ class pt_BR {
       'localFavoriteGoManage': 'Configurar',
       'localFavoriteAlreadyAdded': 'Já está na sua lista de favoritos local',
       'localFavoriteTagColor': 'Cor da etiqueta',
+      'localFavoriteExportTags': 'Exportar etiquetas',
+      'localFavoriteImportTags': 'Importar etiquetas',
       'history': 'História',
       'keyword': 'Palavra-chave',
       'orderBy': 'Order by',
