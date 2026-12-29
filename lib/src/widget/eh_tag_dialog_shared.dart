@@ -13,6 +13,7 @@ import 'package:jhentai/src/setting/my_tags_setting.dart';
 import 'package:jhentai/src/setting/preference_setting.dart';
 import 'package:jhentai/src/setting/style_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 import 'package:jhentai/src/utils/route_util.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/eh_tag_edit_dialog.dart';
@@ -384,7 +385,12 @@ mixin EHTagVoteLogicMixin<T extends StatefulWidget> on State<T> implements Login
       return;
     }
 
-    String fullTag = '${tagData.namespace}:${tagData.key}';
+    LocalFavoriteTagKey? canonical = LocalFavoriteTagKey.fromParts(tagData.namespace, tagData.key);
+    if (canonical == null) {
+      toast('failed'.tr);
+      return;
+    }
+    String fullTag = canonical.canonical;
 
     setStateSafely(() => addLocalFavoriteTagState = LoadingState.loading);
 

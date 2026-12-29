@@ -3,7 +3,6 @@ import 'package:collection/collection.dart';
 import 'package:jhentai/src/consts/eh_consts.dart';
 import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
 import 'package:jhentai/src/database/database.dart';
-import 'package:jhentai/src/enum/eh_namespace.dart';
 import 'package:jhentai/src/model/gallery_page.dart';
 import 'package:jhentai/src/model/search_config.dart';
 import 'package:jhentai/src/network/eh_request.dart';
@@ -11,6 +10,7 @@ import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/eh_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
 import 'package:jhentai/src/utils/local_favorite_detection.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 
 /// Local favorite (本地关注) service.
 ///
@@ -115,17 +115,10 @@ class LocalFavoriteService {
   String buildSearchKeyword(List<String> tags) {
     List<String> parts = [];
     for (String tag in tags) {
-      int i = tag.indexOf(':');
-      if (i == -1 || i == 0) {
-        continue;
+      LocalFavoriteTagKey? key = LocalFavoriteTagKey.tryParse(tag);
+      if (key != null) {
+        parts.add(key.searchTerm);
       }
-      String namespace = tag.substring(0, i);
-      String key = tag.substring(i + 1);
-
-      /// 规范化成 desc，与库内存储、isFavorite 保持一致
-      namespace =
-          EHNamespace.findNameSpaceFromDescOrAbbr(namespace)?.desc ?? namespace;
-      parts.add('~$namespace:"$key\$"');
     }
     return parts.join(' ');
   }
@@ -140,11 +133,10 @@ class LocalFavoriteService {
   }) {
     List<String> valid = [];
     for (String tag in tags) {
-      int i = tag.indexOf(':');
-      if (i <= 0 || i == tag.length - 1) {
-        continue;
+      String? canonical = LocalFavoriteTagKey.tryParse(tag)?.canonical;
+      if (canonical != null && !valid.contains(canonical)) {
+        valid.add(canonical);
       }
-      valid.add(tag);
     }
     if (valid.isEmpty) {
       return [];
@@ -210,17 +202,16 @@ class LocalFavoriteService {
 
   /// Custom color of a stored 'namespace:key' tag, or null (use default).
   /// Synchronous — coloring runs on build paths and must not await the DB.
-  int? colorOf(String tag) => _favoriteTagColors[tag.toLowerCase()];
+  int? colorOf(String tag) {
+    String key = LocalFavoriteTagKey.tryParse(tag)?.canonical ?? tag.toLowerCase();
+    return _favoriteTagColors[key];
+  }
 
   /// Whether [tagData] is in the local favorite snapshot (case-insensitive
   /// 'namespace:key' comparison). Synchronous, never awaits the DB.
   bool isFavorite(TagData tagData) {
-    /// 同样规范化 namespace，缩写与全称都指向同一行。
-    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(
-      tagData.namespace,
-    );
-    String ns = namespace?.desc ?? tagData.namespace;
-    return _favoriteTagKeys.contains('$ns:${tagData.key}'.toLowerCase());
+    LocalFavoriteTagKey? key = LocalFavoriteTagKey.fromParts(tagData.namespace, tagData.key);
+    return key != null && _favoriteTagKeys.contains(key.canonical);
   }
 
   /// Reload the snapshot from DB. MUST be called: at app startup (see
@@ -228,10 +219,11 @@ class LocalFavoriteService {
   Future<void> refreshFavoriteCache() async {
     try {
       List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
-      _favoriteTagKeys = all.map((t) => t.tag.toLowerCase()).toSet();
+      String cacheKey(LocalFavoriteTagData t) => LocalFavoriteTagKey.tryParse(t.tag)?.canonical ?? t.tag.toLowerCase();
+      _favoriteTagKeys = all.map(cacheKey).toSet();
       _favoriteTagColors = {
         for (LocalFavoriteTagData t in all)
-          if (t.color != null) t.tag.toLowerCase(): t.color!,
+          if (t.color != null) cacheKey(t): t.color!,
       };
     } catch (e) {
       log.error('LocalFavoriteService refreshFavoriteCache failed', e);
@@ -245,21 +237,19 @@ class LocalFavoriteService {
     /// 🔴 必须把 namespace 规范化成 `desc`：弹窗快捷关注拿到的可能是缩写
     /// （`f` / `cos`），管理页写的是全称（`female` / `cosplayer`）。两者字面
     /// 不同，唯一索引挡不住 → 会并存两行同义 tag，`isFavorite` 与染色随之失配。
-    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(
-      tagData.namespace,
-    );
-    if (namespace == null || tagData.key.isEmpty) {
+    LocalFavoriteTagKey? key = LocalFavoriteTagKey.fromParts(tagData.namespace, tagData.key);
+    if (key == null) {
       log.warning(
         'LocalFavoriteService addFavoriteTag: invalid namespace/key, tag:${tagData.namespace}:${tagData.key}',
       );
       return false;
     }
 
-    String tag = '${namespace.desc}:${tagData.key}';
+    String tag = key.canonical;
     try {
-      /// 不能用 `insertOrIgnore` 的返回值判「是否新增」：冲突被忽略时 drift 的
-      /// 返回值语义依赖 `last_insert_rowid()`，可能非 0。改用插入前存在性判定。
-      if (await LocalFavoriteTagDao.existsTag(tag)) {
+      /// 缓存按规范 key 建索引，历史缩写/大写别名也会命中；不再插入同义重复行。
+      /// 同时查库，覆盖缓存尚未刷新或旧行无法规范化的边界。
+      if (_favoriteTagKeys.contains(tag) || await LocalFavoriteTagDao.existsTag(tag)) {
         return false;
       }
       await LocalFavoriteTagDao.insertIfAbsent(tag);
@@ -274,10 +264,21 @@ class LocalFavoriteService {
   /// v2: remove a tag ('namespace:key') from local favorites, refresh the
   /// snapshot afterwards. Returns whether a row was deleted.
   Future<bool> removeFavoriteTag(String tag) async {
+    LocalFavoriteTagKey? key = LocalFavoriteTagKey.tryParse(tag);
+    if (key == null) {
+      return false;
+    }
     try {
-      int rows = await LocalFavoriteTagDao.deleteTag(tag);
+      int removed = 0;
+      /// 先按规范 key 删除；同时清掉历史导入留下的同义别名行，避免删掉一条后缓存仍命中。
+      List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+      for (LocalFavoriteTagData row in all) {
+        if ((LocalFavoriteTagKey.tryParse(row.tag)?.canonical ?? row.tag.toLowerCase()) == key.canonical) {
+          removed += await LocalFavoriteTagDao.deleteTag(row.tag);
+        }
+      }
       await refreshFavoriteCache();
-      return rows > 0;
+      return removed > 0;
     } catch (e) {
       log.error('LocalFavoriteService removeFavoriteTag failed, tag:$tag', e);
       return false;

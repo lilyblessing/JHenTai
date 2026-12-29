@@ -191,18 +191,10 @@ class AppDb extends _$AppDb {
               await m.createTable(localFavoriteTag);
               await m.createIndex(idxLocalFavoriteTagTag).ignoreDuplicateIndex();
             }
-            if (from < 27) {
-              /// v26 建的表没有 color 列，老库升级时补上；新装库由 createTable
-              /// 自带该列，这里按 duplicate column 兜底（与 v25 同一写法）。
-              try {
-                await m.addColumn(localFavoriteTag, localFavoriteTag.color);
-              } on Exception catch (e) {
-                if (e.toString().contains('duplicate column name')) {
-                  log.warning('Ignore duplicate column name error: $e');
-                } else {
-                  rethrow;
-                }
-              }
+            if (from == 26) {
+              /// 只有 v26 的旧表没有 color 列。from < 26 时上面的 createTable
+              /// 已按当前表定义创建了该列，无需也不能再 addColumn。
+              await m.addColumn(localFavoriteTag, localFavoriteTag.color);
             }
           });
         } on Exception catch (e) {

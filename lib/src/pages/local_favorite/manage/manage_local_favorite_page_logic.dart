@@ -10,6 +10,7 @@ import 'package:jhentai/src/extension/get_logic_extension.dart';
 import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/service/tag_translation_service.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/eh_alert_dialog.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
@@ -352,11 +353,12 @@ class ManageLocalFavoritePageLogic extends GetxController {
           }
         }
 
-        int i = tag?.indexOf(':') ?? -1;
-        if (tag == null || i <= 0 || i == tag.length - 1) {
+        String? canonical = LocalFavoriteTagKey.tryParse(tag)?.canonical;
+        if (canonical == null) {
           skipped++;
           continue;
         }
+        tag = canonical;
 
         await LocalFavoriteTagDao.insertIfAbsent(tag);
         if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
