@@ -363,7 +363,11 @@ class ManageLocalFavoritePageLogic extends GetxController {
 
       await appDb.transaction(() async {
         List<LocalFavoriteTagData> existingRows = await LocalFavoriteTagDao.selectAll();
-        Set<String> existing = existingRows.map((t) => LocalFavoriteTagKey.tryParse(t.tag)?.canonical ?? t.tag.toLowerCase()).toSet();
+        Map<String, List<String>> existingByKey = {};
+        for (LocalFavoriteTagData row in existingRows) {
+          String key = LocalFavoriteTagKey.tryParse(row.tag)?.canonical ?? row.tag.toLowerCase();
+          existingByKey.putIfAbsent(key, () => []).add(row.tag);
+        }
         for (Object? item in decoded) {
           String? rawTag;
           bool blocked = false;
@@ -386,18 +390,24 @@ class ManageLocalFavoritePageLogic extends GetxController {
             skipped++;
             continue;
           }
-          if (existing.contains(tag)) {
+          List<String> rows = existingByKey[tag] ?? [];
+          if (rows.isNotEmpty) {
             duplicates++;
           } else {
             await LocalFavoriteTagDao.insertIfAbsent(tag);
-            existing.add(tag);
+            rows = [tag];
+            existingByKey[tag] = rows;
             imported++;
           }
-          if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
-            await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
-          }
-          if (color != null) {
-            await LocalFavoriteTagDao.updateColor(tag, color);
+          /// 历史别名行（如 f:key）与规范行同一逻辑 tag：更新要落到所有命中的原始行，
+          /// 否则 duplicates 会吞掉 blocked/color 更新。
+          for (String rawRow in rows) {
+            if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
+              await LocalFavoriteTagDao.updateBlockedFlag(rawRow, true);
+            }
+            if (color != null) {
+              await LocalFavoriteTagDao.updateColor(rawRow, color);
+            }
           }
         }
       });
