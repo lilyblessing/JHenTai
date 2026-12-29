@@ -203,8 +203,15 @@ class LocalFavoriteService {
   final List<void Function()> _favoriteChangeListeners = [];
 
   /// Local UI color caches subscribe here so add/edit/remove can re-resolve already loaded tags.
-  void addFavoriteChangeListener(void Function() listener) {
-    if (!_favoriteChangeListeners.contains(listener)) {
+  /// [priority] inserts at the front (used by color recomputation, which must run
+  /// before UI rebuild listeners so rebuilt widgets observe the new colors).
+  void addFavoriteChangeListener(void Function() listener, {bool priority = false}) {
+    if (_favoriteChangeListeners.contains(listener)) {
+      return;
+    }
+    if (priority) {
+      _favoriteChangeListeners.insert(0, listener);
+    } else {
       _favoriteChangeListeners.add(listener);
     }
   }

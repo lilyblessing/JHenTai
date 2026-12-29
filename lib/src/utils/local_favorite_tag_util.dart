@@ -29,12 +29,12 @@ void _track(GalleryTag tag) {
   _trackedMark[tag] = true;
   _trackedGalleryTags.add(WeakReference(tag));
   _addsSincePrune++;
-  if (_addsSincePrune >= 64 || _trackedGalleryTags.length > 1024) {
+  if (_addsSincePrune >= 64) {
     _pruneDeadRefs();
   }
   if (!_listenerInstalled) {
     _listenerInstalled = true;
-    localFavoriteService.addFavoriteChangeListener(refreshLocalFavoriteColorState);
+    localFavoriteService.addFavoriteChangeListener(refreshLocalFavoriteColorState, priority: true);
   }
 }
 
