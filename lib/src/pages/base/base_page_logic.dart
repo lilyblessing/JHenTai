@@ -231,10 +231,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   /// has scrolled to bottom, so need to load more data.
   Future<void> loadMore({bool checkLoadingState = true}) async {
-    if (state.refreshState == LoadingState.loading) {
-      return;
-    }
-    if (checkLoadingState && state.loadingState == LoadingState.loading) {
+    if (checkLoadingState && (state.refreshState == LoadingState.loading || state.loadingState == LoadingState.loading)) {
       return;
     }
 

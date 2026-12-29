@@ -437,12 +437,17 @@ class WatchedPageLogic extends BasePageLogic {
         );
       }
     } on EHSiteException catch (e) {
-      /// 站点明确返回的搜索警告 / 不可搜索：该批永久不可用，跳过本批。
+      /// 只有站点明确的致命搜索警告才是本批永久不可用；Cloudflare、超限、
+      /// 空响应、服务端错误等仍属瞬时错误，必须向上冒泡保留重试机会。
+      if (e.type != EHSiteExceptionType.searchFailed) {
+        rethrow;
+      }
       return _degradeLocalRoute(e.message);
     }
 
-    /// DioException 等瞬时网络错误与程序错误不在这里吞掉：向上抛出后基类保留
-    /// 旧列表与当前游标，用户重试时会从本批本页继续，而不是把剩余页当已翻完。
+    /// DioException 等瞬时网络错误与程序错误不在这里吞掉：基类保留旧列表；
+    /// 下一次 loadMore 因 mergeIncomplete 重置并从第 0 批重新归并（已展示 gid
+    /// 参与去重，所以不会丢条目或重复，代价是重试会重发前面批次）。
 
     String? warn = info.searchWarn;
     if (warn != null && warn != _lastWarned) {

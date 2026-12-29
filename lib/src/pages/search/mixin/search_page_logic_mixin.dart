@@ -109,6 +109,12 @@ mixin SearchPageLogicMixin on BasePageLogic {
       return;
     }
 
+    /// File lookup replaces the whole list and manages loadingState itself;
+    /// don't clear it while a refresh/loadMore is still mutating shared state.
+    if (state.refreshState == LoadingState.loading || state.loadingState == LoadingState.loading) {
+      return;
+    }
+
     log.info('File search');
 
     state.hasSearched = true;
