@@ -10,6 +10,7 @@ import 'package:jhentai/src/extension/get_logic_extension.dart';
 import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/service/tag_translation_service.dart';
+import 'package:jhentai/src/setting/preference_setting.dart';
 import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/eh_alert_dialog.dart';
@@ -107,9 +108,18 @@ class ManageLocalFavoritePageLogic extends GetxController {
     }
   }
 
+  String? _translationLocaleKey;
+
   /// v2: resolve translations for the ListTile titles (tag_sets_page _Tag style).
   /// Failure of a single lookup must not break the list — fall back to null.
   Future<void> _resolveTranslations(List<LocalFavoriteTagData> tags) async {
+    final locale = preferenceSetting.locale.value;
+    String localeKey = '${locale.languageCode}_${locale.scriptCode ?? ''}_${locale.countryCode ?? ''}';
+    if (_translationLocaleKey != localeKey) {
+      /// 管理页 logic 可能常驻；切换语言后旧译文缓存必须整体失效。
+      _translationLocaleKey = localeKey;
+      state.translations = {};
+    }
     Map<String, TagData?> translations = {};
     for (LocalFavoriteTagData t in tags) {
       /// 翻译结果按原始 tag 文本缓存：改色/删除/重复导入时已解析过的条目不重查。
@@ -185,11 +195,19 @@ class ManageLocalFavoritePageLogic extends GetxController {
     updateSafely([bodyId]);
 
     try {
-      /// step1: insert first, dedup by unique index
-      for (String tag in canonicalTags) {
-        await LocalFavoriteTagDao.insertIfAbsent(tag);
+      /// step1: insert first, dedup by unique index. 插入错误必须在这里收口：
+      /// 调用方不 await 本方法，漏出去会变成未处理异步异常。
+      try {
+        for (String tag in canonicalTags) {
+          await LocalFavoriteTagDao.insertIfAbsent(tag);
+        }
+        await localFavoriteService.refreshFavoriteCache();
+      } catch (e, s) {
+        log.error('Save local favorite tags failed', e, s);
+        await localFavoriteService.refreshFavoriteCache();
+        toast('failed'.tr);
+        return;
       }
-      await localFavoriteService.refreshFavoriteCache();
 
       await _runDetection(canonicalTags);
     } finally {
