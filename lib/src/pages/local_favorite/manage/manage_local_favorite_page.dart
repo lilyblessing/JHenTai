@@ -157,9 +157,16 @@ class ManageLocalFavoritePage extends StatelessWidget {
               )
             : state.loadingState == LoadingState.error
             ? Center(
-                child: IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: logic.getTags,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('failed'.tr),
+                    IconButton(
+                      tooltip: 'refresh'.tr,
+                      icon: const Icon(Icons.refresh),
+                      onPressed: logic.getTags,
+                    ),
+                  ],
                 ),
               )
             : state.loadingState == LoadingState.success && logic.filteredTags.isEmpty
@@ -209,11 +216,9 @@ class ManageLocalFavoritePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 if (!state.importing)
-                  LinearProgressIndicator(
-                    value: state.detectTotal > 0
-                        ? state.detectDone / state.detectTotal
-                        : null,
-                  ),
+                  /// 检测会按内置词/EX 权限/分批策略跳过或扩缩探测，服务端真实
+                  /// 请求数事先不可知；用不定进度，避免分母失真造成卡在 90% 等。
+                  const LinearProgressIndicator(),
               ],
             ),
           ),
@@ -256,23 +261,33 @@ class ManageLocalFavoritePage extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: translated ? Text(tagData.tag, maxLines: 1, overflow: TextOverflow.ellipsis) : null,
+      subtitle: translated || tagData.blockedOnEhSite
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (translated) Text(tagData.tag, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (tagData.blockedOnEhSite)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.redAccent),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'localFavoriteBlockedTag'.tr,
+                        style: const TextStyle(fontSize: 11, color: Colors.redAccent),
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (tagData.blockedOnEhSite)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              margin: const EdgeInsets.only(right: 4),
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.redAccent),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                'localFavoriteBlockedTag'.tr,
-                style: const TextStyle(fontSize: 11, color: Colors.redAccent),
-              ),
-            ),
           IconButton(
             icon: Icon(
               Icons.palette_outlined,
