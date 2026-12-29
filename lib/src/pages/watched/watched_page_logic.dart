@@ -403,9 +403,8 @@ class WatchedPageLogic extends BasePageLogic {
   /// 本地关注一路请求：单个批次的纯 OR keyword 下推，游标与 watched 完全独立。
   ///
   /// 🔴 本地一路的任何失败都**不能**拖垮整页：一个表站封禁词会让整条 OR 查询
-  /// 命中警告页，解析器随即抛 `EHSiteException(searchFailed)`；若不拦，服务端
-  /// watched 的结果会跟着一起丢掉，关注页整页报错。这里降级为「本批无数据」，
-  /// 并只提示一次。
+  /// 命中警告页。共享解析器只返回 searchWarn；本路线在确认致命警告且结果为空时
+  /// 转成本批降级，避免把错误当成「本批翻完」继续污染列表。
   Future<GalleryPageInfo> _requestLocalGalleryPage({
     required String keyword,
     String? nextGid,
@@ -429,6 +428,14 @@ class WatchedPageLogic extends BasePageLogic {
         searchConfig: localSearchConfig,
         parser: EHSpiderParser.galleryPage2GalleryPageInfo,
       );
+
+      if (info.galleries.isEmpty && EHSpiderParser.isFatalGallerySearchWarn(info.searchWarn)) {
+        throw EHSiteException(
+          type: EHSiteExceptionType.searchFailed,
+          message: info.searchWarn,
+          shouldPauseAllDownloadTasks: false,
+        );
+      }
     } on EHSiteException catch (e) {
       /// 站点明确返回的搜索警告 / 不可搜索：该批永久不可用，跳过本批。
       return _degradeLocalRoute(e.message);

@@ -34,7 +34,6 @@ import '../config/ui_config.dart';
 import '../consts/eh_consts.dart';
 import '../database/database.dart';
 import '../exception/eh_parse_exception.dart';
-import '../exception/eh_site_exception.dart';
 import '../model/archive_unlock_result.dart';
 import '../model/detail_page_info.dart';
 import '../model/gallery.dart';
@@ -87,19 +86,17 @@ class EHSpiderParser {
       info = _compactGalleryPageDocument2GalleryPageInfo(document, searchWarn);
     }
 
-    /// Fatal warnings (#4/#5) always come with zero results, so this condition doesn't lose any scenario,
-    /// while pages with valid results plus a warning (free-text search) keep their galleries.
-    bool isFatalWarn = searchWarn != null &&
-        (searchWarn.contains('Some terms use unsupported syntax') || searchWarn.contains('There are no matching tags for your OR terms'));
-    if (isFatalWarn && info.galleries.isEmpty) {
-      throw EHSiteException(
-        type: EHSiteExceptionType.searchFailed,
-        message: searchWarn,
-        shouldPauseAllDownloadTasks: false,
-      );
-    }
-
+    /// Keep the shared parser side-effect free: [searchWarn] is returned as
+    /// structured metadata. Callers that need local-favorite degradation decide
+    /// what a fatal warning means for their own route.
     return info;
+  }
+
+  /// Whether [searchWarn] is one of the site warnings that come with zero
+  /// results and mean the OR search itself was rejected.
+  static bool isFatalGallerySearchWarn(String? searchWarn) {
+    return searchWarn != null &&
+        (searchWarn.contains('Some terms use unsupported syntax') || searchWarn.contains('There are no matching tags for your OR terms'));
   }
 
   static GalleryPageInfo _minimalGalleryPageDocument2GalleryPageInfo(Document document, String? searchWarn) {
