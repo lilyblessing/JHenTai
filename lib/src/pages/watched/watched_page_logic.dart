@@ -78,14 +78,21 @@ class WatchedPageLogic extends BasePageLogic {
       if (seek != null) {
         state.mergeIncomplete = true;
       }
-      return super.getGalleryPage(prevGid: prevGid, nextGid: realNextGid, seek: seek);
+      return super.getGalleryPage(
+        prevGid: prevGid,
+        nextGid: realNextGid,
+        seek: seek,
+      );
     }
 
     bool firstPage = nextGid == null;
 
     /// 每次现读：切站 EX->EH、管理页增删 tag 后不使用过期 keyword（v1 §4.3.4）
-    List<LocalFavoriteTagData> searchableTags = await localFavoriteService.getSearchableTags();
-    List<List<String>> chunks = localFavoriteService.chunkTags(searchableTags.map((t) => t.tag).toList());
+    List<LocalFavoriteTagData> searchableTags = await localFavoriteService
+        .getSearchableTags();
+    List<List<String>> chunks = localFavoriteService.chunkTags(
+      searchableTags.map((t) => t.tag).toList(),
+    );
     String signature = chunks.map((c) => c.join(',')).join('|');
     bool keywordChanged = signature != state.localChunkSignature;
 
@@ -94,7 +101,9 @@ class WatchedPageLogic extends BasePageLogic {
       if (firstPage) {
         state.resetMergeState();
       }
-      GalleryPageInfo info = await super.getGalleryPage(nextGid: firstPage ? null : watchedCursor);
+      GalleryPageInfo info = await super.getGalleryPage(
+        nextGid: firstPage ? null : watchedCursor,
+      );
       state.watchedNextGid = info.nextGid;
       state.watchedExhausted = info.nextGid == null;
       state.localChunkSignature = '';
@@ -109,7 +118,9 @@ class WatchedPageLogic extends BasePageLogic {
     /// 必须排在 ④ 之前 —— 否则未登录时基类把本地游标传回来会命中 ④。
     if (!userSetting.hasLoggedIn()) {
       if (firstPage || keywordChanged || state.mergeIncomplete) {
-        Set<int> alreadyShown = firstPage ? <int>{} : state.galleries.map((g) => g.galleryUrl.gid).toSet();
+        Set<int> alreadyShown = firstPage
+            ? <int>{}
+            : state.galleries.map((g) => g.galleryUrl.gid).toSet();
         state.resetMergeState(keepEmitted: alreadyShown.isNotEmpty);
         state.emittedGids.addAll(alreadyShown);
         state.mergeIncomplete = false;
@@ -117,24 +128,33 @@ class WatchedPageLogic extends BasePageLogic {
       state.localChunkSignature = signature;
       state.localTagChunks = chunks;
 
+      /// 未登录也走「成功返回前才提交 emitted」：中途请求抛错时基类不会提交
+      /// 本次 out，若这里已写入 emittedGids，这些条目重试时会被永久跳过。
+      state.mergeIncomplete = true;
       List<Gallery> out = [];
-      while (out.length < _kPageSize && !state.localExhausted) {
-        await _ensureLocalBuffer();
+      Set<int> pageGids = {};
+      while (out.length < _kPageSize &&
+          (state.localBuffer.isNotEmpty || !state.localExhausted)) {
         if (state.localBuffer.isEmpty) {
-          break;
+          await _ensureLocalBuffer();
         }
         while (state.localBuffer.isNotEmpty && out.length < _kPageSize) {
           Gallery gallery = state.localBuffer.removeAt(0);
-          if (state.emittedGids.contains(gallery.galleryUrl.gid)) {
+          int gid = gallery.galleryUrl.gid;
+          if (state.emittedGids.contains(gid) || pageGids.contains(gid)) {
             continue;
           }
-          state.emittedGids.add(gallery.galleryUrl.gid);
+          pageGids.add(gid);
           out.add(gallery);
         }
       }
+      state.emittedGids.addAll(pageGids);
+      state.mergeIncomplete = false;
       return GalleryPageInfo(
         galleries: out,
-        nextGid: state.localExhausted ? null : WatchedPageState.mergeSentinel,
+        nextGid: state.localExhausted && state.localBuffer.isEmpty
+            ? null
+            : WatchedPageState.mergeSentinel,
       );
     }
 
@@ -164,10 +184,13 @@ class WatchedPageLogic extends BasePageLogic {
     /// 需要重置的情形：首屏 / 关注标签变了 / 上次归没走完（跳页、纯服务端续页后）。
     /// 非首屏必须拿当前已展示列表的 gid 做去重种子，否则第 0 页会再追加一遍。
     if (firstPage || keywordChanged || state.mergeIncomplete) {
-      Set<int> alreadyShown = firstPage ? <int>{} : state.galleries.map((g) => g.galleryUrl.gid).toSet();
+      Set<int> alreadyShown = firstPage
+          ? <int>{}
+          : state.galleries.map((g) => g.galleryUrl.gid).toSet();
       state.resetMergeState(keepEmitted: alreadyShown.isNotEmpty);
       state.emittedGids.addAll(alreadyShown);
     }
+
     /// 归并进行中标记：若下面任一网络请求抛错（基类会保留旧列表与旧哨兵），
     /// 它必须仍为 true，使下一次 loadMore 重新走「重置 + 用旧列表做去重种子」，
     /// 否则失败后再刷新会从第 0 页重拉且 emittedGids 为空 → 整页重复追加。
@@ -177,61 +200,76 @@ class WatchedPageLogic extends BasePageLogic {
 
     List<Gallery> merged = [];
 
+    /// 本次调用尚未交给列表的 gid。只有整个 getGalleryPage 成功返回前才并入
+    /// state.emittedGids；中途抛错时基类保留旧列表，重试不能把这些未展示条目
+    /// 当作已发出而跳过。
+    Set<int> pageGids = {};
+
     /// 透传服务端 watched 首页的元信息（totalCount / prevGid / sortOrder / searchWarn）
     GalleryPageInfo? watchedFirstPageInfo;
     int pulls = 0;
 
-    while (merged.length < _kPageSize &&
-        pulls < _kMaxPullsPerCall &&
-        !(state.watchedExhausted && state.localExhausted)) {
+    /// Lazy two-way cursor：
+    /// - 每次选择头部之前，先保证「未耗尽的一侧」buffer 可用；
+    /// - 已发出的重复项在头部先被剔除，不再占住 buffer 阻止补页；
+    /// - 两边都耗尽时仍继续排空已有 buffer，直到发满一屏或缓冲清空。
+    while (merged.length < _kPageSize) {
+      bool budgetLeft = pulls < _kMaxPullsPerCall;
+
       if (state.watchedBuffer.isEmpty &&
           !state.watchedExhausted &&
-          _mayPullSide(
-            frontier: state.watchedFrontierTime,
-            otherFrontier: _sideBound(state.localBuffer, state.localFrontierTime),
-            otherExhausted: state.localExhausted,
-          )) {
+          budgetLeft) {
         pulls++;
-        GalleryPageInfo info = await super.getGalleryPage(nextGid: state.watchedNextGid);
+        GalleryPageInfo info = await super.getGalleryPage(
+          nextGid: state.watchedNextGid,
+        );
         watchedFirstPageInfo ??= info;
         state.watchedNextGid = info.nextGid;
         state.watchedExhausted = info.nextGid == null;
         if (info.galleries.isNotEmpty) {
           state.watchedBuffer.addAll(info.galleries);
-          state.watchedFrontierTime = _parsePublishTime(info.galleries.last.publishTime, fallback: state.watchedFrontierTime);
+          state.watchedFrontierTime = _parsePublishTime(
+            info.galleries.last.publishTime,
+            fallback: state.watchedFrontierTime,
+          );
         }
       }
 
       if (state.localBuffer.isEmpty &&
           !state.localExhausted &&
-          _mayPullSide(
-            frontier: state.localFrontierTime,
-            otherFrontier: _sideBound(state.watchedBuffer, state.watchedFrontierTime),
-            otherExhausted: state.watchedExhausted,
-          )) {
+          pulls < _kMaxPullsPerCall) {
         pulls += await _ensureLocalBuffer();
       }
 
-      /// 两侧都没有可发出的数据 → 到底（或本轮拉页数已用尽）
       if (state.watchedBuffer.isEmpty && state.localBuffer.isEmpty) {
         break;
       }
 
-      while (merged.length < _kPageSize && (state.watchedBuffer.isNotEmpty || state.localBuffer.isNotEmpty)) {
-        Gallery gallery = _takeNewerHead();
-        if (state.emittedGids.contains(gallery.galleryUrl.gid)) {
-          continue;
-        }
-        state.emittedGids.add(gallery.galleryUrl.gid);
-        merged.add(gallery);
+      /// 一侧缓冲为空但尚未耗尽，说明本轮预算不够、无法知道它下一页的头是否
+      /// 更新；此时不能先发另一侧的旧条目，留到下一次调用继续。
+      if (state.watchedBuffer.isEmpty && !state.watchedExhausted) {
+        break;
       }
+      if (state.localBuffer.isEmpty && !state.localExhausted) {
+        break;
+      }
+
+      Gallery gallery = _takeNewerHead();
+      int gid = gallery.galleryUrl.gid;
+      if (state.emittedGids.contains(gid) || pageGids.contains(gid)) {
+        continue;
+      }
+      pageGids.add(gid);
+      merged.add(gallery);
     }
 
-    bool allExhausted = state.watchedExhausted &&
+    bool allExhausted =
+        state.watchedExhausted &&
         state.localExhausted &&
         state.watchedBuffer.isEmpty &&
         state.localBuffer.isEmpty;
 
+    state.emittedGids.addAll(pageGids);
     state.mergeIncomplete = false;
 
     return GalleryPageInfo(
@@ -264,7 +302,10 @@ class WatchedPageLogic extends BasePageLogic {
       }
       String keyword = localFavoriteService.buildSearchKeyword(chunk);
       requests++;
-      GalleryPageInfo info = await _requestLocalGalleryPage(keyword: keyword, nextGid: state.localNextGid);
+      GalleryPageInfo info = await _requestLocalGalleryPage(
+        keyword: keyword,
+        nextGid: state.localNextGid,
+      );
 
       if (info.nextGid == null) {
         /// 当前批次翻完
@@ -278,7 +319,9 @@ class WatchedPageLogic extends BasePageLogic {
         /// bail 护栏：分批后仍可能命中过重组合。整页结果不含本批任何 tag →
         /// 判定为服务端 bail（整站列表），丢弃本批，避免把无关条目混进列表。
         if (_looksLikeBail(info.galleries, chunk)) {
-          log.warning('local favorite chunk bailed, skipped ${chunk.length} tags');
+          log.warning(
+            'local favorite chunk bailed, skipped ${chunk.length} tags',
+          );
           if (_lastWarned != 'bail') {
             _lastWarned = 'bail';
             toast('localFavoriteNoResultHint'.tr);
@@ -288,7 +331,10 @@ class WatchedPageLogic extends BasePageLogic {
           continue;
         }
         state.localBuffer.addAll(info.galleries);
-        state.localFrontierTime = _parsePublishTime(info.galleries.last.publishTime, fallback: state.localFrontierTime);
+        state.localFrontierTime = _parsePublishTime(
+          info.galleries.last.publishTime,
+          fallback: state.localFrontierTime,
+        );
       }
     }
     if (state.localChunkIndex >= state.localTagChunks.length) {
@@ -308,7 +354,9 @@ class WatchedPageLogic extends BasePageLogic {
       for (List<GalleryTag> tagList in gallery.tags.values) {
         for (GalleryTag tag in tagList) {
           anyTagParsed = true;
-          if (targets.contains(_normalizeTagKey('${tag.tagData.namespace}:${tag.tagData.key}'))) {
+          if (targets.contains(
+            _normalizeTagKey('${tag.tagData.namespace}:${tag.tagData.key}'),
+          )) {
             return false;
           }
         }
@@ -327,23 +375,6 @@ class WatchedPageLogic extends BasePageLogic {
     return '$ns:${tag.substring(i + 1)}'.toLowerCase();
   }
 
-  /// 某一侧「还要拉取的上界」：对侧缓冲区非空时，对侧真正可比的是其缓冲区头部
-  /// 时间（已发出的 frontier 总是更旧，会让本侧过早停止拉取 → 乱序窗口）。
-  DateTime? _sideBound(List<Gallery> peerBuffer, DateTime? peerFrontier) {
-    if (peerBuffer.isNotEmpty) {
-      return _parsePublishTime(peerBuffer.first.publishTime, fallback: peerFrontier);
-    }
-    return peerFrontier;
-  }
-
-  /// 拉取判定。frontier 为 null 表示该侧还没有任何数据 → 必拉（另一侧到底时也必拉）。
-  bool _mayPullSide({DateTime? frontier, DateTime? otherFrontier, required bool otherExhausted}) {
-    if (otherExhausted || frontier == null || otherFrontier == null) {
-      return true;
-    }
-    return !frontier.isBefore(otherFrontier);
-  }
-
   /// 取两侧缓冲区头部中发布时间较新者（并列时先服务端 watched）
   Gallery _takeNewerHead() {
     List<Gallery> watchedBuffer = state.watchedBuffer;
@@ -355,8 +386,14 @@ class WatchedPageLogic extends BasePageLogic {
     } else if (watchedBuffer.isEmpty) {
       takeWatched = false;
     } else {
-      DateTime watchedTime = _parsePublishTime(watchedBuffer.first.publishTime, fallback: state.watchedFrontierTime);
-      DateTime localTime = _parsePublishTime(localBuffer.first.publishTime, fallback: state.localFrontierTime);
+      DateTime watchedTime = _parsePublishTime(
+        watchedBuffer.first.publishTime,
+        fallback: state.watchedFrontierTime,
+      );
+      DateTime localTime = _parsePublishTime(
+        localBuffer.first.publishTime,
+        fallback: state.localFrontierTime,
+      );
       takeWatched = !watchedTime.isBefore(localTime);
     }
 
@@ -369,7 +406,10 @@ class WatchedPageLogic extends BasePageLogic {
   /// 命中警告页，解析器随即抛 `EHSiteException(searchFailed)`；若不拦，服务端
   /// watched 的结果会跟着一起丢掉，关注页整页报错。这里降级为「本批无数据」，
   /// 并只提示一次。
-  Future<GalleryPageInfo> _requestLocalGalleryPage({required String keyword, String? nextGid}) async {
+  Future<GalleryPageInfo> _requestLocalGalleryPage({
+    required String keyword,
+    String? nextGid,
+  }) async {
     GalleryPageInfo info;
     try {
       /// 本地一路必须沿用用户在关注页设的**筛选条件**（分类 / 语言 / 评分 /
@@ -390,10 +430,12 @@ class WatchedPageLogic extends BasePageLogic {
         parser: EHSpiderParser.galleryPage2GalleryPageInfo,
       );
     } on EHSiteException catch (e) {
+      /// 站点明确返回的搜索警告 / 不可搜索：该批永久不可用，跳过本批。
       return _degradeLocalRoute(e.message);
-    } catch (e) {
-      return _degradeLocalRoute(e.toString());
     }
+
+    /// DioException 等瞬时网络错误与程序错误不在这里吞掉：向上抛出后基类保留
+    /// 旧列表与当前游标，用户重试时会从本批本页继续，而不是把剩余页当已翻完。
 
     String? warn = info.searchWarn;
     if (warn != null && warn != _lastWarned) {
