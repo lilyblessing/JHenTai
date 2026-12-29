@@ -432,7 +432,8 @@ class WatchedPageLogic extends BasePageLogic {
       if (info.galleries.isEmpty && EHSpiderParser.isFatalGallerySearchWarn(info.searchWarn)) {
         throw EHSiteException(
           type: EHSiteExceptionType.searchFailed,
-          message: info.searchWarn,
+          /// isFatalGallerySearchWarn 已保证非空；分析器无法跨函数收窄 String?。
+          message: info.searchWarn!,
           shouldPauseAllDownloadTasks: false,
         );
       }
