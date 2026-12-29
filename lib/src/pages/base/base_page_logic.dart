@@ -25,6 +25,7 @@ import '../../service/local_block_rule_service.dart';
 import '../../service/tag_translation_service.dart';
 import '../../setting/user_setting.dart';
 import '../../utils/eh_spider_parser.dart';
+import '../../service/local_favorite_service.dart';
 import '../../utils/local_favorite_tag_util.dart';
 import '../../service/log.dart';
 import '../../utils/route_util.dart';
@@ -54,9 +55,22 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   bool get autoLoadNeedLogin => false;
 
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
+
+  @override
+  void onClose() {
+    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    super.onClose();
+  }
+
   @override
   Future<void> onInit() async {
     super.onInit();
+    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (useSearchConfig) {
       localConfigService.read(configKey: ConfigEnum.searchConfig, subConfigKey: searchConfigKey).then((searchConfigString) {

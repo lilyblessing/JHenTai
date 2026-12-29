@@ -43,6 +43,7 @@ import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/setting/favorite_setting.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/utils/local_favorite_tag_util.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/utils/screen_size_util.dart';
@@ -129,9 +130,16 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
 
   DetailsPageLogic.preview();
 
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
+
   @override
   void onInit() {
     super.onInit();
+    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! DetailsPageArgument) {
       return;
@@ -166,6 +174,7 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
 
   @override
   void onClose() {
+    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
     super.onClose();
     _stack.remove(this);
   }

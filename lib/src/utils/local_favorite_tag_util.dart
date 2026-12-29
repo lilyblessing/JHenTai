@@ -6,13 +6,32 @@ import 'package:jhentai/src/model/gallery_tag.dart';
 import 'package:jhentai/src/service/local_favorite_service.dart';
 
 final Set<WeakReference<GalleryTag>> _trackedGalleryTags = {};
+final Expando<bool> _trackedMark = Expando<bool>('localFavoriteColorTracked');
 bool _listenerInstalled = false;
+int _addsSincePrune = 0;
 
-/// Weakly track tags that passed through local coloring. A favorite may be
-/// added later through quick-follow, so unfiltered tags must also be tracked.
-void _track(GalleryTag tag) {
+void _pruneDeadRefs() {
   _trackedGalleryTags.removeWhere((ref) => ref.target == null);
+  _addsSincePrune = 0;
+}
+
+/// Weakly track tags that may become locally colored later (quick-follow).
+/// Tags already colored by server watched are owned by native styling and skipped.
+/// Expando de-duplicates the same live object without keeping it alive; pruning is
+/// amortised instead of scanning the whole set for every tag.
+void _track(GalleryTag tag) {
+  if (!tag.localFavoriteColor && (tag.color != null || tag.backgroundColor != null)) {
+    return;
+  }
+  if (_trackedMark[tag] == true) {
+    return;
+  }
+  _trackedMark[tag] = true;
   _trackedGalleryTags.add(WeakReference(tag));
+  _addsSincePrune++;
+  if (_addsSincePrune >= 64 || _trackedGalleryTags.length > 1024) {
+    _pruneDeadRefs();
+  }
   if (!_listenerInstalled) {
     _listenerInstalled = true;
     localFavoriteService.addFavoriteChangeListener(refreshLocalFavoriteColorState);
@@ -47,6 +66,7 @@ void _applyColor(GalleryTag tag) {
 
 /// Local favorite add / color edit / delete triggers this through the service.
 void refreshLocalFavoriteColorState() {
+  _pruneDeadRefs();
   for (WeakReference<GalleryTag> ref in _trackedGalleryTags.toList()) {
     GalleryTag? tag = ref.target;
     if (tag == null) {

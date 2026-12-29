@@ -16,6 +16,7 @@ import 'package:jhentai/src/service/storage_service.dart';
 import 'package:jhentai/src/service/super_resolution_service.dart';
 import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/utils/local_favorite_tag_util.dart';
 import 'package:jhentai/src/utils/route_util.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
@@ -40,9 +41,16 @@ class GalleryImagePageArgument {
 class GalleryImagePageLogic extends GetxController {
   GalleryImagePageState state = GalleryImagePageState();
 
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
+
   @override
   void onInit() {
     super.onInit();
+    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! GalleryImagePageArgument) {
       return;
@@ -50,6 +58,12 @@ class GalleryImagePageLogic extends GetxController {
 
     GalleryImagePageArgument argument = Get.arguments;
     state.galleryImagePageUrl = argument.galleryImagePageUrl;
+  }
+
+  @override
+  void onClose() {
+    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    super.onClose();
   }
 
   @override

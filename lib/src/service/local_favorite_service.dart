@@ -209,6 +209,10 @@ class LocalFavoriteService {
     }
   }
 
+  void removeFavoriteChangeListener(void Function() listener) {
+    _favoriteChangeListeners.remove(listener);
+  }
+
   void _notifyFavoriteChanged() {
     for (void Function() listener in List.of(_favoriteChangeListeners)) {
       listener();
