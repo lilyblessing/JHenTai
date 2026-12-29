@@ -23,24 +23,17 @@ class WatchedPageState extends BasePageState {
   /// `state.nextGid`（可能就是本哨兵）原样传给 getGalleryPage，覆写必须先剥掉。
   static const String mergeSentinel = 'watchedLocalMergeMore';
 
-  /// 本地关注一路的翻页游标（独立于服务端 watched 的 nextGid）。
-  /// 分批后该游标只对「当前批次」有效：换批时清零。
-  String? localNextGid;
-
   /// 服务端 watched 一路的真实游标（state.nextGid 存的是哨兵值）
   String? watchedNextGid;
 
-  /// 两侧是否已到底
+  /// watched 是否已到底；本地每个批各自维护 exhausted
   bool watchedExhausted = false;
-  bool localExhausted = false;
 
-  /// 已取到但尚未发出的剩余条目（各侧页大小 25，归并每轮只发出 25 条）
+  /// watched 已取到但尚未发出的剩余条目
   List<Gallery> watchedBuffer = [];
-  List<Gallery> localBuffer = [];
 
-  /// 各侧已入缓冲的最旧条目时间，用于决定下一轮拉哪一侧
+  /// watched 已入缓冲的最旧条目时间（仅诊断/预取参考，不参与正确性判断）
   DateTime? watchedFrontierTime;
-  DateTime? localFrontierTime;
 
   /// 已经发出给列表的 gid（跨批次去重）。
   ///
@@ -54,8 +47,14 @@ class WatchedPageState extends BasePageState {
   /// 分多批请求；这里保存当前这批分法，供逐批翻页使用。
   List<List<String>> localTagChunks = [];
 
-  /// 当前正在翻页的批次下标（0-based），翻完换下一批。
-  int localChunkIndex = 0;
+  /// 每个本地 tag 批一条独立流：自己的游标、页缓冲、耗尽状态。
+  /// 严格全时间序必须对这些流做 K 路归并，不能消费完一批才拉下一批。
+  List<LocalMergeStreamState> localStreams = [];
+
+  void initLocalStreams(List<List<String>> chunks) {
+    localTagChunks = chunks;
+    localStreams = List.generate(chunks.length, (int i) => LocalMergeStreamState(i));
+  }
 
   /// 上一次分批评用的签名（tag 变化 → 重新 arm 归并）。
   String? localChunkSignature;
@@ -67,17 +66,22 @@ class WatchedPageState extends BasePageState {
 
   /// [keepEmitted] 为 true 时保留已发出 gid 集合（残页续推用）。
   void resetMergeState({bool keepEmitted = false}) {
-    localNextGid = null;
     watchedNextGid = null;
     watchedExhausted = false;
-    localExhausted = false;
     watchedBuffer.clear();
-    localBuffer.clear();
     watchedFrontierTime = null;
-    localFrontierTime = null;
-    localChunkIndex = 0;
+    localStreams = [];
     if (!keepEmitted) {
       emittedGids.clear();
     }
   }
+}
+
+class LocalMergeStreamState {
+  final int index;
+  String? nextGid;
+  bool exhausted = false;
+  List<Gallery> buffer = [];
+
+  LocalMergeStreamState(this.index);
 }
