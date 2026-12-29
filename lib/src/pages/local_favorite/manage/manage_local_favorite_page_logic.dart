@@ -154,6 +154,18 @@ class ManageLocalFavoritePageLogic extends GetxController {
       return;
     }
 
+    /// Picker 只归一 namespace；统一 lowercase、去重并丢弃非法/含查询元字符的 key。
+    List<String> canonicalTags = [];
+    for (String raw in newTags) {
+      String? canonical = LocalFavoriteTagKey.tryParse(raw)?.canonical;
+      if (canonical != null && !canonicalTags.contains(canonical)) {
+        canonicalTags.add(canonical);
+      }
+    }
+    if (canonicalTags.isEmpty) {
+      return;
+    }
+
     state.detecting = true;
     state.detectCancelRequested = false;
     state.detectDone = 0;
@@ -162,14 +174,14 @@ class ManageLocalFavoritePageLogic extends GetxController {
 
     try {
       /// step1: insert first, dedup by unique index
-      for (String tag in newTags) {
+      for (String tag in canonicalTags) {
         await LocalFavoriteTagDao.insertIfAbsent(tag);
       }
       await localFavoriteService.refreshFavoriteCache();
 
       /// step2: detect ban words serially, cooperative cancel per request round
       List<String> bannedTags = await localFavoriteService.detectBannedTags(
-        newTags,
+        canonicalTags,
         onProgress: (int done, int total) {
           state.detectDone = done;
           state.detectTotal = total;

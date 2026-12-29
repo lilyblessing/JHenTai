@@ -221,10 +221,17 @@ class LocalFavoriteService {
       List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
       String cacheKey(LocalFavoriteTagData t) => LocalFavoriteTagKey.tryParse(t.tag)?.canonical ?? t.tag.toLowerCase();
       _favoriteTagKeys = all.map(cacheKey).toSet();
-      _favoriteTagColors = {
-        for (LocalFavoriteTagData t in all)
-          if (t.color != null) cacheKey(t): t.color!,
-      };
+      _favoriteTagColors = {};
+      for (LocalFavoriteTagData t in all) {
+        String canonical = cacheKey(t);
+        if (t.color == null) {
+          continue;
+        }
+        /// 历史别名与规范行并存时，规范行优先；仅别名时保留先读到的值，结果稳定可预期。
+        if (!_favoriteTagColors.containsKey(canonical) || t.tag == canonical) {
+          _favoriteTagColors[canonical] = t.color!;
+        }
+      }
     } catch (e) {
       log.error('LocalFavoriteService refreshFavoriteCache failed', e);
     }
@@ -249,7 +256,13 @@ class LocalFavoriteService {
     try {
       /// 缓存按规范 key 建索引，历史缩写/大写别名也会命中；不再插入同义重复行。
       /// 同时查库，覆盖缓存尚未刷新或旧行无法规范化的边界。
-      if (_favoriteTagKeys.contains(tag) || await LocalFavoriteTagDao.existsTag(tag)) {
+      bool exists = _favoriteTagKeys.contains(tag) || await LocalFavoriteTagDao.existsTag(tag);
+      if (!exists) {
+        /// 缓存可能尚未刷新；再按规范 key 检查历史缩写/大写别名行，避免重复插入。
+        List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+        exists = all.any((row) => LocalFavoriteTagKey.tryParse(row.tag)?.canonical == tag);
+      }
+      if (exists) {
         return false;
       }
       await LocalFavoriteTagDao.insertIfAbsent(tag);
@@ -265,10 +278,15 @@ class LocalFavoriteService {
   /// snapshot afterwards. Returns whether a row was deleted.
   Future<bool> removeFavoriteTag(String tag) async {
     LocalFavoriteTagKey? key = LocalFavoriteTagKey.tryParse(tag);
-    if (key == null) {
-      return false;
-    }
     try {
+      if (key == null) {
+        /// 非法历史行无法规范化，仍允许管理页按原始字符串删除，避免永久残留。
+        int rows = await LocalFavoriteTagDao.deleteTag(tag);
+        if (rows > 0) {
+          await refreshFavoriteCache();
+        }
+        return rows > 0;
+      }
       int removed = 0;
       /// 先按规范 key 删除；同时清掉历史导入留下的同义别名行，避免删掉一条后缓存仍命中。
       List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
