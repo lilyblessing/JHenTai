@@ -75,16 +75,37 @@ class WatchedPageLogic extends BasePageLogic {
     /// 服务端请求可用的真实游标：哨兵 → 回落到自己跟踪的 watched 游标
     String? watchedCursor = realNextGid ?? state.watchedNextGid;
 
-    /// ① loadBefore / jumpPage：纯服务端。跳页后归并状态与列表已无关，标记失效
+    /// ① loadBefore / jumpPage：本次取数仍是纯服务端；但两者不能再悄悄绕过归并：
+    /// - jump 后若本地有 tag：把当前跳页结果记入去重种子，返回哨兵，下一次
+    ///   loadMore 自动从第 0 批重新归并（不会困在服务端末页 noMore）；
+    /// - loadBefore 的旧页 gid 记入 emitted，后续归并扫到同画廊时不会再追加到底部。
     if (prevGid != null || seek != null) {
-      if (seek != null) {
-        state.mergeIncomplete = true;
-      }
-      return super.getGalleryPage(
+      GalleryPageInfo info = await super.getGalleryPage(
         prevGid: prevGid,
         nextGid: realNextGid,
         seek: seek,
       );
+      if (seek != null) {
+        state.resetMergeState();
+        state.emittedGids.addAll(info.galleries.map((g) => g.galleryUrl.gid));
+        state.watchedNextGid = info.nextGid;
+        state.watchedExhausted = info.nextGid == null;
+        bool hasLocal = (await localFavoriteService.getSearchableTags()).isNotEmpty;
+        state.mergeIncomplete = hasLocal;
+        if (!hasLocal) {
+          return info;
+        }
+        return GalleryPageInfo(
+          galleries: info.galleries,
+          prevGid: info.prevGid,
+          nextGid: WatchedPageState.mergeSentinel,
+          favoriteSortOrder: info.favoriteSortOrder,
+          totalCount: info.totalCount,
+          searchWarn: info.searchWarn,
+        );
+      }
+      state.emittedGids.addAll(info.galleries.map((g) => g.galleryUrl.gid));
+      return info;
     }
 
     bool firstPage = nextGid == null;

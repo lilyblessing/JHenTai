@@ -200,6 +200,21 @@ class LocalFavoriteService {
   /// Missing entry = use the default watched color.
   Map<String, int> _favoriteTagColors = {};
 
+  final List<void Function()> _favoriteChangeListeners = [];
+
+  /// Local UI color caches subscribe here so add/edit/remove can re-resolve already loaded tags.
+  void addFavoriteChangeListener(void Function() listener) {
+    if (!_favoriteChangeListeners.contains(listener)) {
+      _favoriteChangeListeners.add(listener);
+    }
+  }
+
+  void _notifyFavoriteChanged() {
+    for (void Function() listener in List.of(_favoriteChangeListeners)) {
+      listener();
+    }
+  }
+
   /// Custom color of a stored 'namespace:key' tag, or null (use default).
   /// Synchronous — coloring runs on build paths and must not await the DB.
   int? colorOf(String tag) {
@@ -232,6 +247,7 @@ class LocalFavoriteService {
           _favoriteTagColors[canonical] = t.color!;
         }
       }
+      _notifyFavoriteChanged();
     } catch (e) {
       log.error('LocalFavoriteService refreshFavoriteCache failed', e);
     }
