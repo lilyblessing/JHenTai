@@ -343,26 +343,33 @@ class WatchedPageLogic extends BasePageLogic {
     return requests;
   }
 
-  /// 判断一页结果是否其实是服务端 bail 后返回的整站列表：整页没有任何一个
-  /// 画廊命中本批任一 tag（精确到 namespace:key，namespace 规范化后比较）。
-  /// 若整页都没解析出标签（如 Minimal 布局），无法判断，按「不是 bail」处理，
-  /// 避免误丢合法结果。
+  /// 判断一页结果是否其实是服务端 bail 后返回的整站列表。
+  ///
+  /// 合法纯 OR 结果的**每一条**画廊都至少带一个本批目标 tag；只要有一条画廊
+  /// 没解析出 tag（Minimal/Thumbnail）或未命中目标，就不能信任这页列表及其
+  /// nextGid。无法验证时保守按 bail 降级，宁可跳过该批也不把整站内容混入关注流。
   bool _looksLikeBail(List<Gallery> galleries, List<String> chunkTags) {
     Set<String> targets = chunkTags.map(_normalizeTagKey).toSet();
-    bool anyTagParsed = false;
     for (Gallery gallery in galleries) {
+      bool matched = false;
       for (List<GalleryTag> tagList in gallery.tags.values) {
         for (GalleryTag tag in tagList) {
-          anyTagParsed = true;
           if (targets.contains(
             _normalizeTagKey('${tag.tagData.namespace}:${tag.tagData.key}'),
           )) {
-            return false;
+            matched = true;
+            break;
           }
         }
+        if (matched) {
+          break;
+        }
+      }
+      if (!matched) {
+        return true;
       }
     }
-    return anyTagParsed;
+    return false;
   }
 
   String _normalizeTagKey(String tag) {

@@ -351,6 +351,7 @@ class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
   List<TagAutoCompletionMatch> suggestions = [];
   LoadingState searchLoadingState = LoadingState.idle;
   List<String> selectedTags = [];
+  int _searchGeneration = 0;
 
   @override
   void dispose() {
@@ -475,6 +476,11 @@ class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
   /// search only if there's no timer active (300ms)
   void waitAndSearchTags() {
     if (textController.text.trim().isEmpty) {
+      _searchGeneration++;
+      setState(() {
+        suggestions = [];
+        searchLoadingState = LoadingState.idle;
+      });
       return;
     }
     debouncing.debounce(searchTags);
@@ -485,21 +491,23 @@ class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
     if (keyword.isEmpty) {
       return;
     }
+    final int generation = ++_searchGeneration;
 
     log.info('Search local favorite tag suggestions: $keyword');
 
     setState(() => searchLoadingState = LoadingState.loading);
 
-    /// §4.6.2 two-stage fallback: translation database first, EH api second
-    if (tagTranslationService.isReady) {
-      suggestions = await tagTranslationService.searchTags(keyword, limit: 100);
-    } else {
-      try {
+    List<TagAutoCompletionMatch> next = [];
+    try {
+      /// §4.6.2 two-stage fallback: translation database first, EH api second
+      if (tagTranslationService.isReady) {
+        next = await tagTranslationService.searchTags(keyword, limit: 100);
+      } else {
         List<EHRawTag> tags = await ehRequest.requestTagSuggestion(
           keyword,
           EHSpiderParser.tagSuggestion2TagList,
         );
-        suggestions = tags
+        next = tags
             .map(
               (t) => (
                 searchText: keyword,
@@ -525,25 +533,26 @@ class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
               ),
             )
             .toList();
-      } on Exception catch (e) {
-        log.error('Request tag suggestion failed', e);
-        if (mounted) {
-          setState(() {
-            suggestions = [];
-            searchLoadingState = LoadingState.error;
-          });
-        }
-        return;
       }
+    } catch (e) {
+      log.error('Request tag suggestion failed', e);
+      if (mounted && generation == _searchGeneration) {
+        setState(() {
+          suggestions = [];
+          searchLoadingState = LoadingState.error;
+        });
+      }
+      return;
     }
 
-    if (mounted) {
-      setState(
-        () => searchLoadingState = suggestions.isEmpty
-            ? LoadingState.noData
-            : LoadingState.success,
-      );
+    /// 晚到的旧请求不能覆盖新关键字结果，也不能在清空输入后回填候选。
+    if (!mounted || generation != _searchGeneration || keyword != textController.text.trim()) {
+      return;
     }
+    setState(() {
+      suggestions = next;
+      searchLoadingState = next.isEmpty ? LoadingState.noData : LoadingState.success;
+    });
   }
 
   /// §4.6.3: only suggestions with a valid namespace may enter the DB,
