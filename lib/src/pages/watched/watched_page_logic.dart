@@ -17,6 +17,7 @@ import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
+import 'package:jhentai/src/widget/loading_state_indicator.dart';
 
 import '../../enum/config_enum.dart';
 import '../../service/local_config_service.dart';
@@ -25,10 +26,9 @@ import '../base/base_page_logic.dart';
 /// 每屏目标条目数（EH 列表页一页 25 条）。
 const int _kPageSize = 25;
 
-/// 单次 getGalleryPage 内最多的拉页轮数。两路高度重叠时（同一画廊同时命中
-/// 服务端 watched 与本地关注），内层会因去重命中而持续消费缓冲、`merged` 却不
-/// 增长；没有上限会一次 loadMore 连发很多请求而界面零进展。
-const int _kMaxPullsPerCall = 4;
+/// 单次 getGalleryPage 共享的总请求预算：watched 首屏、本地分批探测、箭头推进，
+/// 登录与未登录路径都从同一额度扣除，避免一次 UI 操作突发几十个请求。
+const int _kMaxRequestsPerCall = 8;
 
 class WatchedPageLogic extends BasePageLogic {
   @override
@@ -42,6 +42,8 @@ class WatchedPageLogic extends BasePageLogic {
 
   /// 上一次已提示过的 searchWarn 文本，避免每页重复 toast
   String? _lastWarned;
+
+  bool _emptyContinuationScheduled = false;
 
   @override
   Future<void> saveSearchConfig(SearchConfig searchConfig) async {
@@ -133,10 +135,22 @@ class WatchedPageLogic extends BasePageLogic {
       state.mergeIncomplete = true;
       List<Gallery> out = [];
       Set<int> pageGids = {};
+      int requestsUsed = 0;
       while (out.length < _kPageSize &&
           (state.localBuffer.isNotEmpty || !state.localExhausted)) {
         if (state.localBuffer.isEmpty) {
-          await _ensureLocalBuffer();
+          if (requestsUsed >= _kMaxRequestsPerCall) {
+            break;
+          }
+          requestsUsed += await _ensureLocalBuffer(
+            maxRequests: _kMaxRequestsPerCall - requestsUsed,
+          );
+          if (state.localBuffer.isEmpty) {
+            if (state.localExhausted || requestsUsed >= _kMaxRequestsPerCall) {
+              break;
+            }
+            continue;
+          }
         }
         while (state.localBuffer.isNotEmpty && out.length < _kPageSize) {
           Gallery gallery = state.localBuffer.removeAt(0);
@@ -148,13 +162,15 @@ class WatchedPageLogic extends BasePageLogic {
           out.add(gallery);
         }
       }
+      bool allDone = state.localExhausted && state.localBuffer.isEmpty;
       state.emittedGids.addAll(pageGids);
       state.mergeIncomplete = false;
+      if (out.isEmpty && !allDone && requestsUsed >= _kMaxRequestsPerCall) {
+        _scheduleEmptyContinuation();
+      }
       return GalleryPageInfo(
         galleries: out,
-        nextGid: state.localExhausted && state.localBuffer.isEmpty
-            ? null
-            : WatchedPageState.mergeSentinel,
+        nextGid: allDone ? null : WatchedPageState.mergeSentinel,
       );
     }
 
@@ -207,19 +223,19 @@ class WatchedPageLogic extends BasePageLogic {
 
     /// 透传服务端 watched 首页的元信息（totalCount / prevGid / sortOrder / searchWarn）
     GalleryPageInfo? watchedFirstPageInfo;
-    int pulls = 0;
+    int requestsUsed = 0;
 
     /// Lazy two-way cursor：
     /// - 每次选择头部之前，先保证「未耗尽的一侧」buffer 可用；
     /// - 已发出的重复项在头部先被剔除，不再占住 buffer 阻止补页；
     /// - 两边都耗尽时仍继续排空已有 buffer，直到发满一屏或缓冲清空。
     while (merged.length < _kPageSize) {
-      bool budgetLeft = pulls < _kMaxPullsPerCall;
+      bool budgetLeft = requestsUsed < _kMaxRequestsPerCall;
 
       if (state.watchedBuffer.isEmpty &&
           !state.watchedExhausted &&
           budgetLeft) {
-        pulls++;
+        requestsUsed++;
         GalleryPageInfo info = await super.getGalleryPage(
           nextGid: state.watchedNextGid,
         );
@@ -237,8 +253,10 @@ class WatchedPageLogic extends BasePageLogic {
 
       if (state.localBuffer.isEmpty &&
           !state.localExhausted &&
-          pulls < _kMaxPullsPerCall) {
-        pulls += await _ensureLocalBuffer();
+          requestsUsed < _kMaxRequestsPerCall) {
+        requestsUsed += await _ensureLocalBuffer(
+          maxRequests: _kMaxRequestsPerCall - requestsUsed,
+        );
       }
 
       if (state.watchedBuffer.isEmpty && state.localBuffer.isEmpty) {
@@ -271,6 +289,11 @@ class WatchedPageLogic extends BasePageLogic {
 
     state.emittedGids.addAll(pageGids);
     state.mergeIncomplete = false;
+    if (merged.isEmpty && !allExhausted && requestsUsed >= _kMaxRequestsPerCall) {
+      /// 预算耗尽但还有来源：不能把空页 + 哨兵当成功结束（Base 会停在 idle，
+      /// 没有卡片也没有自动加载触发）。下一次事件循环自动继续消耗下一份预算。
+      _scheduleEmptyContinuation();
+    }
 
     return GalleryPageInfo(
       galleries: merged,
@@ -282,16 +305,35 @@ class WatchedPageLogic extends BasePageLogic {
     );
   }
 
+  /// 预算耗尽、本次没有产出但来源未耗尽时，不能在 idle 空列表上等一个不会
+  /// 到来的滚动事件。事件队列中安排下一次 loadMore；由 Base 实际提交状态，
+  /// 若期间用户已刷新/离开/开始其他请求则放弃。
+  void _scheduleEmptyContinuation() {
+    if (_emptyContinuationScheduled || isClosed) {
+      return;
+    }
+    _emptyContinuationScheduled = true;
+    Future<void>.delayed(Duration.zero, () async {
+      _emptyContinuationScheduled = false;
+      if (isClosed ||
+          state.loadingState != LoadingState.idle ||
+          state.nextGid != WatchedPageState.mergeSentinel) {
+        return;
+      }
+      await loadMore();
+    });
+  }
+
   /// 保证本地关注一路缓冲区有数据（或标记该路到底）。
   ///
   /// 按批次依次翻页：当前批次 nextGid 为空即换下一批（本批游标清零），直到拉到
-  /// 一个非空页或所有批到底。返回本轮实际发起的请求数（供 _kMaxPullsPerCall 计数）。
-  Future<int> _ensureLocalBuffer() async {
+  /// 一个非空页或所有批到底。返回本轮实际发起的请求数，并受本次调用剩余额度约束。
+  Future<int> _ensureLocalBuffer({required int maxRequests}) async {
     int requests = 0;
     while (state.localBuffer.isEmpty &&
         !state.localExhausted &&
         state.localChunkIndex < state.localTagChunks.length) {
-      if (requests >= 64) {
+      if (requests >= maxRequests) {
         break;
       }
       List<String> chunk = state.localTagChunks[state.localChunkIndex];
