@@ -95,7 +95,8 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   /// not clear current data before refresh
   /// [updateId] is for subclass to override
   Future<void> handleRefresh({String? updateId}) async {
-    if (state.refreshState == LoadingState.loading) {
+    /// Refresh and loadMore share cursors/buffers; never start while either side is in flight.
+    if (state.refreshState == LoadingState.loading || state.loadingState == LoadingState.loading) {
       return;
     }
 
@@ -158,7 +159,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   /// clear current data first, then refresh
   Future<void> handleClearAndRefresh() async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
@@ -181,7 +182,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   /// pull-down to load page before(after jumping to a certain page), after load, we must restore [state.downloadState]
   /// to [prevState] in case of [prevState] is [noMore]
   Future<void> loadBefore() async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
@@ -230,6 +231,9 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   /// has scrolled to bottom, so need to load more data.
   Future<void> loadMore({bool checkLoadingState = true}) async {
+    if (state.refreshState == LoadingState.loading) {
+      return;
+    }
     if (checkLoadingState && state.loadingState == LoadingState.loading) {
       return;
     }
@@ -284,7 +288,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   }
 
   Future<void> jumpPage(DateTime dateTime) async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
