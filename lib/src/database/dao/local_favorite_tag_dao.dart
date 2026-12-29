@@ -7,10 +7,6 @@ class LocalFavoriteTagDao {
     return (appDb.select(appDb.localFavoriteTag)).get();
   }
 
-  static Future<int> upsertTag(LocalFavoriteTagCompanion tag) {
-    return appDb.into(appDb.localFavoriteTag).insertOnConflictUpdate(tag);
-  }
-
   static Future<int> insertIfAbsent(String tag) {
     return appDb
         .into(appDb.localFavoriteTag)

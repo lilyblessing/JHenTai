@@ -166,7 +166,6 @@ class ManageLocalFavoritePage extends StatelessWidget {
             ? Center(child: Text('noData'.tr))
             : state.loadingState == LoadingState.success
             ? ListView.builder(
-                itemExtent: 64,
                 scrollCacheExtent: ScrollCacheExtent.pixels(3000),
                 padding: const EdgeInsets.only(bottom: 80),
                 itemCount: logic.filteredTags.length,
@@ -435,13 +434,21 @@ class _AddTagBottomSheetState extends State<_AddTagBottomSheet> {
       case LoadingState.loading:
         return const Center(child: CupertinoActivityIndicator());
       case LoadingState.error:
-      case LoadingState.noData:
         return Center(
-          child: IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: searchTags,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('failed'.tr),
+              IconButton(
+                tooltip: 'refresh'.tr,
+                icon: const Icon(Icons.refresh),
+                onPressed: searchTags,
+              ),
+            ],
           ),
         );
+      case LoadingState.noData:
+        return Center(child: Text('noData'.tr));
       case LoadingState.idle:
       case LoadingState.noMore:
       case LoadingState.success:

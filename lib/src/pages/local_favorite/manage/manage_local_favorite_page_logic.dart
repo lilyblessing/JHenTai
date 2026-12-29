@@ -112,6 +112,11 @@ class ManageLocalFavoritePageLogic extends GetxController {
   Future<void> _resolveTranslations(List<LocalFavoriteTagData> tags) async {
     Map<String, TagData?> translations = {};
     for (LocalFavoriteTagData t in tags) {
+      /// 翻译结果按原始 tag 文本缓存：改色/删除/重复导入时已解析过的条目不重查。
+      if (state.translations.containsKey(t.tag)) {
+        translations[t.tag] = state.translations[t.tag];
+        continue;
+      }
       int i = t.tag.indexOf(':');
       if (i <= 0 || i == t.tag.length - 1) {
         translations[t.tag] = null;
@@ -186,9 +191,20 @@ class ManageLocalFavoritePageLogic extends GetxController {
       }
       await localFavoriteService.refreshFavoriteCache();
 
-      /// step2: detect ban words serially, cooperative cancel per request round
+      await _runDetection(canonicalTags);
+    } finally {
+      state.detecting = false;
+      state.detectCancelRequested = false;
+      updateSafely([bodyId]);
+      await getTags();
+    }
+  }
+
+  /// Shared save/redetect pipeline: progress, cooperative cancel, blocked flags and feedback.
+  Future<void> _runDetection(List<String> tags) async {
+    try {
       List<String> bannedTags = await localFavoriteService.detectBannedTags(
-        canonicalTags,
+        tags,
         onProgress: (int done, int total) {
           state.detectDone = done;
           state.detectTotal = total;
@@ -196,12 +212,9 @@ class ManageLocalFavoritePageLogic extends GetxController {
         },
         isCancelled: () => state.detectCancelRequested || isClosed,
       );
-
-      /// step3: mark detected tags as blocked, but still keep them in DB (isolate, don't delete)
       for (String tag in bannedTags) {
         await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
       }
-
       if (state.detectCancelRequested) {
         toast('localFavoriteDetectAborted'.tr);
       } else if (bannedTags.isNotEmpty) {
@@ -209,11 +222,6 @@ class ManageLocalFavoritePageLogic extends GetxController {
       }
     } catch (e) {
       log.error('Detect banned tags failed', e);
-    } finally {
-      state.detecting = false;
-      state.detectCancelRequested = false;
-      updateSafely([bodyId]);
-      await getTags();
     }
   }
 
@@ -245,27 +253,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
 
     try {
       List<String> tags = state.tags.map((t) => t.tag).toList();
-      List<String> bannedTags = await localFavoriteService.detectBannedTags(
-        tags,
-        onProgress: (int done, int total) {
-          state.detectDone = done;
-          state.detectTotal = total;
-          updateSafely([bodyId]);
-        },
-        isCancelled: () => state.detectCancelRequested || isClosed,
-      );
-
-      for (String tag in bannedTags) {
-        await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
-      }
-
-      if (state.detectCancelRequested) {
-        toast('localFavoriteDetectAborted'.tr);
-      } else if (bannedTags.isNotEmpty) {
-        toast('localFavoriteBlockedHint'.tr);
-      }
-    } catch (e) {
-      log.error('Re-detect banned tags failed', e);
+      await _runDetection(tags);
     } finally {
       state.detecting = false;
       state.detectCancelRequested = false;
