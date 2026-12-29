@@ -72,24 +72,32 @@ class ManageLocalFavoritePage extends StatelessWidget {
             global: false,
             init: logic,
             builder: (_) => IconButton(
+              tooltip: state.searchMode ? 'cancel'.tr : 'search'.tr,
               icon: Icon(state.searchMode ? Icons.close : Icons.search),
               onPressed: state.searchMode ? logic.exitSearchMode : logic.enterSearchMode,
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'localFavoriteRedetect'.tr,
-            onPressed: logic.handleRedetectAll,
+          GetBuilder<ManageLocalFavoritePageLogic>(
+            id: ManageLocalFavoritePageState.bodyId,
+            global: false,
+            init: logic,
+            builder: (_) => IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'localFavoriteRedetect'.tr,
+              onPressed: state.isBusy ? null : logic.handleRedetectAll,
+            ),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             itemBuilder: (_) => [
               PopupMenuItem<String>(
                 value: 'export',
+                enabled: !state.isBusy,
                 child: Text('localFavoriteExportTags'.tr),
               ),
               PopupMenuItem<String>(
                 value: 'import',
+                enabled: !state.isBusy,
                 child: Text('localFavoriteImportTags'.tr),
               ),
             ],
@@ -104,9 +112,15 @@ class ManageLocalFavoritePage extends StatelessWidget {
         ],
       ),
       body: _buildBody(context),
-      floatingActionButton: FloatingActionButton(
-        child: const Icon(Icons.add),
-        onPressed: () => _showAddTagBottomSheet(context),
+      floatingActionButton: GetBuilder<ManageLocalFavoritePageLogic>(
+        id: ManageLocalFavoritePageState.bodyId,
+        global: false,
+        init: logic,
+        builder: (_) => FloatingActionButton(
+          tooltip: 'localFavoriteAddTag'.tr,
+          child: const Icon(Icons.add),
+          onPressed: state.isBusy ? null : () => _showAddTagBottomSheet(context),
+        ),
       ),
     );
   }
@@ -148,6 +162,8 @@ class ManageLocalFavoritePage extends StatelessWidget {
                   onPressed: logic.getTags,
                 ),
               )
+            : state.loadingState == LoadingState.success && logic.filteredTags.isEmpty
+            ? Center(child: Text('noData'.tr))
             : state.loadingState == LoadingState.success
             ? ListView.builder(
                 itemExtent: 64,
@@ -159,7 +175,7 @@ class ManageLocalFavoritePage extends StatelessWidget {
               )
             : Center(child: UIConfig.loadingAnimation(context));
 
-        if (state.detecting) {
+        if (state.detecting || state.importing) {
           return Column(
             children: [
               _buildDetectBanner(context),
@@ -189,28 +205,31 @@ class ManageLocalFavoritePage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'localFavoriteDetecting'.tr,
+                  state.importing ? 'localFavoriteImportTags'.tr : 'localFavoriteDetecting'.tr,
                   style: const TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 4),
-                LinearProgressIndicator(
-                  value: state.detectTotal > 0
-                      ? state.detectDone / state.detectTotal
-                      : null,
-                ),
+                if (!state.importing)
+                  LinearProgressIndicator(
+                    value: state.detectTotal > 0
+                        ? state.detectDone / state.detectTotal
+                        : null,
+                  ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          IconButton(
-            icon: Icon(
-              Icons.cancel,
-              size: 20,
-              color: UIConfig.primaryColor(context),
+          if (state.detecting) ...[
+            const SizedBox(width: 12),
+            IconButton(
+              icon: Icon(
+                Icons.cancel,
+                size: 20,
+                color: UIConfig.primaryColor(context),
+              ),
+              tooltip: 'cancel'.tr,
+              onPressed: () => logic.cancelDetect(),
             ),
-            tooltip: 'cancel'.tr,
-            onPressed: () => logic.cancelDetect(),
-          ),
+          ],
         ],
       ),
     );
@@ -265,6 +284,7 @@ class ManageLocalFavoritePage extends StatelessWidget {
             onPressed: () => _pickTagColor(context, tagData),
           ),
           IconButton(
+            tooltip: 'delete'.tr,
             icon: const Icon(Icons.delete, size: 20),
             onPressed: () => logic.handleDeleteTag(tagData.tag),
           ),

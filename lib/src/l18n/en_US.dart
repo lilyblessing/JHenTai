@@ -721,6 +721,7 @@ class en_US {
       'localFavoriteTagColor': 'Tag color',
       'localFavoriteExportTags': 'Export tags',
       'localFavoriteImportTags': 'Import tags',
+      'localFavoriteImportSummary': 'Import finished: @imported added, @duplicates duplicates, @skipped skipped',
       'history': 'History',
       'keyword': 'Keyword',
       'orderBy': 'Order by',

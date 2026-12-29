@@ -721,6 +721,7 @@ class zh_TW {
       'localFavoriteTagColor': '標籤顏色',
       'localFavoriteExportTags': '匯出標籤',
       'localFavoriteImportTags': '匯入標籤',
+      'localFavoriteImportSummary': '匯入完成：新增 @imported，重複 @duplicates，略過 @skipped',
       'history': '歷史紀錄',
       'keyword': '關鍵字',
       'orderBy': '排序',

@@ -721,6 +721,7 @@ class zh_CN {
       'localFavoriteTagColor': '标签颜色',
       'localFavoriteExportTags': '导出标签',
       'localFavoriteImportTags': '导入标签',
+      'localFavoriteImportSummary': '导入完成：新增 @imported，重复 @duplicates，跳过 @skipped',
       'history': '历史',
       'keyword': '关键词',
       'orderBy': '排序',

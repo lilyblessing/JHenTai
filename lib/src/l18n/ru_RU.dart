@@ -730,6 +730,7 @@ class ru_RU {
       'localFavoriteTagColor': 'Цвет метки',
       'localFavoriteExportTags': 'Экспорт меток',
       'localFavoriteImportTags': 'Импорт меток',
+      'localFavoriteImportSummary': 'Импорт завершён: добавлено @imported, дубликатов @duplicates, пропущено @skipped',
       'history': 'История',
       'keyword': 'Ключевое слово',
       'orderBy': 'Сортировать по',

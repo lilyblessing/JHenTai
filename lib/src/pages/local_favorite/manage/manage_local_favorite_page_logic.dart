@@ -34,7 +34,10 @@ class ManageLocalFavoritePageLogic extends GetxController {
       }
       TagData? tr = state.translations[t.tag];
       String? name = tr?.tagName;
-      return name != null && name.toLowerCase().contains(kw);
+      if (name != null && name.toLowerCase().contains(kw)) {
+        return true;
+      }
+      return tr?.translatedNamespace?.toLowerCase().contains(kw) == true;
     }).toList();
   }
 
@@ -136,9 +139,13 @@ class ManageLocalFavoritePageLogic extends GetxController {
     }
 
     try {
-      await localFavoriteService.removeFavoriteTag(tag);
+      bool removed = await localFavoriteService.removeFavoriteTag(tag);
+      if (!removed) {
+        toast('failed'.tr);
+      }
     } catch (e) {
       log.error('Delete local favorite tag failed', e);
+      toast('failed'.tr);
     }
     await getTags();
   }
@@ -147,7 +154,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
   /// If detection is cancelled or fails midway, inserted data stays
   /// blocked = false, equivalent to "not detected" — user data is never lost.
   Future<void> handleSaveTags(List<String> newTags) async {
-    if (state.detecting) {
+    if (state.isBusy) {
       return;
     }
     if (newTags.isEmpty) {
@@ -222,7 +229,8 @@ class ManageLocalFavoritePageLogic extends GetxController {
   /// Only sets flags for detected tags, never clears existing flags, so a
   /// skipped detection can't wrongly unblock real banned tags.
   Future<void> handleRedetectAll() async {
-    if (state.detecting) {
+    if (state.isBusy) {
+      toast('localFavoriteDetecting'.tr);
       return;
     }
     if (state.tags.isEmpty) {
@@ -325,12 +333,16 @@ class ManageLocalFavoritePageLogic extends GetxController {
   /// 'namespace:key'）或 List<Map>（每项取 'tag'，可带 blockedOnEhSite /
   /// color）。非法条目跳过并计数；入库后刷新缓存与列表。
   Future<void> handleImportTags() async {
-    if (state.detecting) {
+    if (state.isBusy) {
+      toast('localFavoriteDetecting'.tr);
       return;
     }
 
-    state.detecting = true;
+    state.importing = true;
     updateSafely([bodyId]);
+    int imported = 0;
+    int duplicates = 0;
+    int skipped = 0;
 
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
@@ -344,53 +356,70 @@ class ManageLocalFavoritePageLogic extends GetxController {
       }
 
       String content = await File(path).readAsString();
-      List list = jsonDecode(content);
-
-      int imported = 0;
-      int skipped = 0;
-      for (Object item in list) {
-        String? tag;
-        bool blocked = false;
-        int? color;
-        if (item is String) {
-          tag = item;
-        } else if (item is Map) {
-          Object? tagValue = item['tag'];
-          if (tagValue is String) {
-            tag = tagValue;
-          }
-          blocked = item['blockedOnEhSite'] == true;
-          if (item['color'] is int) {
-            color = item['color'] as int;
-          }
-        }
-
-        String? canonical = LocalFavoriteTagKey.tryParse(tag)?.canonical;
-        if (canonical == null) {
-          skipped++;
-          continue;
-        }
-        tag = canonical;
-
-        await LocalFavoriteTagDao.insertIfAbsent(tag);
-        if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
-          await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
-        }
-        if (color != null) {
-          await LocalFavoriteTagDao.updateColor(tag, color);
-        }
-        imported++;
+      Object? decoded = jsonDecode(content);
+      if (decoded is! List) {
+        throw const FormatException('local favorite import expects a JSON list');
       }
 
-      await localFavoriteService.refreshFavoriteCache();
-      await getTags();
-      toast('success'.tr);
-      log.info('Import local favorite tags success: $imported, skipped: $skipped');
+      await appDb.transaction(() async {
+        List<LocalFavoriteTagData> existingRows = await LocalFavoriteTagDao.selectAll();
+        Set<String> existing = existingRows.map((t) => LocalFavoriteTagKey.tryParse(t.tag)?.canonical ?? t.tag.toLowerCase()).toSet();
+        for (Object? item in decoded) {
+          String? rawTag;
+          bool blocked = false;
+          int? color;
+          if (item is String) {
+            rawTag = item;
+          } else if (item is Map) {
+            Object? tagValue = item['tag'];
+            Object? blockedValue = item['blockedOnEhSite'];
+            Object? colorValue = item['color'];
+            if (tagValue is String && (blockedValue == null || blockedValue is bool) && (colorValue == null || (colorValue is int && colorValue >= 0 && colorValue <= 0xFFFFFFFF))) {
+              rawTag = tagValue;
+              blocked = blockedValue == true;
+              color = colorValue as int?;
+            }
+          }
+
+          String? tag = LocalFavoriteTagKey.tryParse(rawTag)?.canonical;
+          if (tag == null) {
+            skipped++;
+            continue;
+          }
+          if (existing.contains(tag)) {
+            duplicates++;
+          } else {
+            await LocalFavoriteTagDao.insertIfAbsent(tag);
+            existing.add(tag);
+            imported++;
+          }
+          if (blocked || localFavoriteService.isBuiltinBanned(tag)) {
+            await LocalFavoriteTagDao.updateBlockedFlag(tag, true);
+          }
+          if (color != null) {
+            await LocalFavoriteTagDao.updateColor(tag, color);
+          }
+        }
+      });
+
+      String summary = 'localFavoriteImportSummary'.trParams({
+        'imported': '$imported',
+        'duplicates': '$duplicates',
+        'skipped': '$skipped',
+      });
+      toast(summary);
+      log.info('Import local favorite tags finished: imported=$imported duplicates=$duplicates skipped=$skipped');
+    } on FormatException catch (e, s) {
+      log.error('Import local favorite tags invalid file', e, s);
+      toast('failed'.tr);
     } catch (e, s) {
       log.error('Import local favorite tags failed', e, s);
       toast('internalError'.tr);
     } finally {
-      state.detecting = false;
+      /// 事务失败已整体回滚；仍刷新缓存和列表，确保内存不保留旧快照。
+      await localFavoriteService.refreshFavoriteCache();
+      await getTags();
+      state.importing = false;
       updateSafely([bodyId]);
     }
   }

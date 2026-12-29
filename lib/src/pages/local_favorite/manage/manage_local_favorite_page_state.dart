@@ -25,6 +25,11 @@ class ManageLocalFavoritePageState {
   /// ban-word detection in flight (§4.5.5 in-flight guard)
   bool detecting = false;
 
+  /// JSON import in flight — separate banner/cancellation semantics.
+  bool importing = false;
+
+  bool get isBusy => detecting || importing;
+
   /// cooperative cancel flag, checked per request round via isCancelled
   bool detectCancelRequested = false;
 

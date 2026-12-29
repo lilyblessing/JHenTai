@@ -722,6 +722,7 @@ class pt_BR {
       'localFavoriteTagColor': 'Cor da etiqueta',
       'localFavoriteExportTags': 'Exportar etiquetas',
       'localFavoriteImportTags': 'Importar etiquetas',
+      'localFavoriteImportSummary': 'Importação concluída: @imported adicionados, @duplicates duplicados, @skipped ignorados',
       'history': 'História',
       'keyword': 'Palavra-chave',
       'orderBy': 'Order by',

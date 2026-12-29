@@ -721,6 +721,7 @@ class ko_KR {
       'localFavoriteTagColor': '태그 색상',
       'localFavoriteExportTags': '태그 내보내기',
       'localFavoriteImportTags': '태그 가져오기',
+      'localFavoriteImportSummary': '가져오기 완료: 추가 @imported, 중복 @duplicates, 건너뜀 @skipped',
       'history': '방문 기록',
       'keyword': '키워드',
       'orderBy': 'Order by',
