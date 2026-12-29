@@ -10,6 +10,7 @@ import 'package:jhentai/src/network/eh_request.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/eh_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/local_favorite_detection.dart';
 
 /// Local favorite (本地关注) service.
 ///
@@ -120,8 +121,10 @@ class LocalFavoriteService {
       }
       String namespace = tag.substring(0, i);
       String key = tag.substring(i + 1);
+
       /// 规范化成 desc，与库内存储、isFavorite 保持一致
-      namespace = EHNamespace.findNameSpaceFromDescOrAbbr(namespace)?.desc ?? namespace;
+      namespace =
+          EHNamespace.findNameSpaceFromDescOrAbbr(namespace)?.desc ?? namespace;
       parts.add('~$namespace:"$key\$"');
     }
     return parts.join(' ');
@@ -131,7 +134,10 @@ class LocalFavoriteService {
   ///
   /// 本地关注一路用它把「一次大 OR」拆成「多次小 OR」，避免触发服务端 bail。
   /// 非法 tag（无冒号 / 冒号在开头 / 冒号在结尾）会被丢弃。无有效 tag 返回空列表。
-  List<List<String>> chunkTags(List<String> tags, {int batchSize = defaultOrBatchSize}) {
+  List<List<String>> chunkTags(
+    List<String> tags, {
+    int batchSize = defaultOrBatchSize,
+  }) {
     List<String> valid = [];
     for (String tag in tags) {
       int i = tag.indexOf(':');
@@ -153,8 +159,14 @@ class LocalFavoriteService {
   }
 
   /// [chunkTags] 的便捷封装：每批生成一个纯 OR 检索串。
-  List<String> buildSearchKeywordBatches(List<String> tags, {int batchSize = defaultOrBatchSize}) {
-    return chunkTags(tags, batchSize: batchSize).map((chunk) => buildSearchKeyword(chunk)).toList();
+  List<String> buildSearchKeywordBatches(
+    List<String> tags, {
+    int batchSize = defaultOrBatchSize,
+  }) {
+    return chunkTags(
+      tags,
+      batchSize: batchSize,
+    ).map((chunk) => buildSearchKeyword(chunk)).toList();
   }
 
   /// §4.5.2b Whether the tag's key (exact, case-insensitive) is in the builtin
@@ -204,7 +216,9 @@ class LocalFavoriteService {
   /// 'namespace:key' comparison). Synchronous, never awaits the DB.
   bool isFavorite(TagData tagData) {
     /// 同样规范化 namespace，缩写与全称都指向同一行。
-    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(tagData.namespace);
+    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(
+      tagData.namespace,
+    );
     String ns = namespace?.desc ?? tagData.namespace;
     return _favoriteTagKeys.contains('$ns:${tagData.key}'.toLowerCase());
   }
@@ -231,9 +245,13 @@ class LocalFavoriteService {
     /// 🔴 必须把 namespace 规范化成 `desc`：弹窗快捷关注拿到的可能是缩写
     /// （`f` / `cos`），管理页写的是全称（`female` / `cosplayer`）。两者字面
     /// 不同，唯一索引挡不住 → 会并存两行同义 tag，`isFavorite` 与染色随之失配。
-    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(tagData.namespace);
+    EHNamespace? namespace = EHNamespace.findNameSpaceFromDescOrAbbr(
+      tagData.namespace,
+    );
     if (namespace == null || tagData.key.isEmpty) {
-      log.warning('LocalFavoriteService addFavoriteTag: invalid namespace/key, tag:${tagData.namespace}:${tagData.key}');
+      log.warning(
+        'LocalFavoriteService addFavoriteTag: invalid namespace/key, tag:${tagData.namespace}:${tagData.key}',
+      );
       return false;
     }
 
@@ -293,36 +311,7 @@ class LocalFavoriteService {
     List<String> tags, {
     void Function(int done, int total)? onProgress,
     bool Function()? isCancelled,
-  }) async {
-    // Pass 1: builtin word list, 0 requests.
-    Set<String> banned = {};
-    List<String> remaining = [];
-    for (String tag in tags) {
-      if (isBuiltinBanned(tag)) {
-        banned.add(tag);
-      } else if (!remaining.contains(tag)) {
-        remaining.add(tag);
-      }
-    }
-    if (remaining.isEmpty) {
-      return banned.toList();
-    }
-
-    // Whole detection is skipped when EX permission exists (§4.5.1).
-    if (hasExPermission) {
-      return banned.toList();
-    }
-
-    int done = 0;
-    int total = tags.length * 2;
-
-    void bumpProgress() {
-      done++;
-      onProgress?.call(done, total);
-    }
-
-    bool cancelled() => isCancelled?.call() ?? false;
-
+  }) {
     /// Three-state test: true = clean (non-empty result), false = dirty
     /// (poisoned OR group, 0 rows), null = unknown (exception / warn page).
     Future<bool?> test(List<String> arr) async {
@@ -342,133 +331,22 @@ class LocalFavoriteService {
         if (info.searchWarn != null) {
           return null;
         }
-        bool clean = info.galleries.isNotEmpty;
-        bumpProgress();
-        return clean;
+        return info.galleries.isNotEmpty;
       } catch (e) {
         log.warning('LocalFavoriteService detect test failed, arr:$arr', e);
         return null;
       }
     }
 
-    // Sentinel: unwinds the whole recursion, keeping only confirmed results.
-    // All branches of the algorithm abort via this.
-    try {
-      // Pass 2: network detection, strictly serial.
-      if (remaining.length <= 5) {
-        // Too small for binary search to pay off — test one by one.
-        for (String tag in remaining) {
-          if (cancelled()) {
-            return banned.toList();
-          }
-          bool? r = await test([tag]);
-          if (r == null) {
-            throw _DetectAborted();
-          }
-          if (!r) {
-            banned.add(tag);
-          }
-        }
-        return banned.toList();
-      }
-
-      // Whole batch first: 1 request for the most common case (all clean).
-      bool? whole = await test(remaining);
-      if (whole == null) {
-        throw _DetectAborted();
-      }
-      if (whole) {
-        // Whole batch clean, done.
-        return banned.toList();
-      }
-      await _go(
-        remaining,
-        knownDirty: true,
-        test: test,
-        cancelled: cancelled,
-        banned: banned,
-      );
-      return banned.toList();
-    } on _DetectAborted {
-      // fail-open: return confirmed results, write nothing.
-      return banned.toList();
-    }
-  }
-
-  /// Binary-search recursion (§4.5.3 pseudo code).
-  ///
-  /// [knownDirty]: caller already knows [arr] contains at least one banned tag.
-  /// When the left half tests clean, the right half must be dirty (parent dirty
-  /// + left clean) — saves one request via `go(R, !dl)`.
-  Future<void> _go(
-    List<String> arr, {
-    required bool knownDirty,
-    required Future<bool?> Function(List<String> arr) test,
-    required bool Function() cancelled,
-    required Set<String> banned,
-  }) async {
-    if (cancelled()) {
-      throw _DetectAborted();
-    }
-
-    bool dirty;
-    if (knownDirty) {
-      dirty = true;
-    } else {
-      bool? r = await test(arr);
-      if (r == null) {
-        throw _DetectAborted();
-      }
-      dirty = r;
-    }
-    if (!dirty) {
-      return;
-    }
-
-    // Small group: switch to per-tag tests (still via test, never bare queries).
-    if (arr.length <= 4) {
-      for (String tag in arr) {
-        if (cancelled()) {
-          throw _DetectAborted();
-        }
-        bool? r = await test([tag]);
-        if (r == null) {
-          throw _DetectAborted();
-        }
-        if (!r) {
-          banned.add(tag);
-        }
-      }
-      return;
-    }
-
-    int m = arr.length ~/ 2;
-    List<String> left = arr.sublist(0, m);
-    List<String> right = arr.sublist(m);
-
-    bool? dl = await test(left);
-    if (dl == null) {
-      throw _DetectAborted();
-    }
-    await _go(
-      left,
-      knownDirty: dl,
+    return detectLocalFavoriteBannedTags(
+      tags: tags,
+      isBuiltinBanned: isBuiltinBanned,
+      hasExPermission: hasExPermission,
       test: test,
-      cancelled: cancelled,
-      banned: banned,
-    );
-    await _go(
-      right,
-      knownDirty: !dl,
-      test: test,
-      cancelled: cancelled,
-      banned: banned,
+      onProgress: onProgress,
+      isCancelled: isCancelled,
     );
   }
-}
-
-class _DetectAborted {
-  const _DetectAborted();
 }
 
 final LocalFavoriteService localFavoriteService = LocalFavoriteService();
