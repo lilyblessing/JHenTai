@@ -1,14 +1,17 @@
 import 'package:collection/collection.dart';
+import 'package:dio/dio.dart';
 
 import 'package:jhentai/src/consts/eh_consts.dart';
 import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
 import 'package:jhentai/src/database/database.dart';
+import 'package:jhentai/src/exception/eh_site_exception.dart';
 import 'package:jhentai/src/model/gallery_page.dart';
 import 'package:jhentai/src/model/search_config.dart';
 import 'package:jhentai/src/network/eh_request.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/eh_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/ex_permission_probe.dart';
 import 'package:jhentai/src/utils/local_favorite_detection.dart';
 import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 
@@ -67,30 +70,108 @@ class LocalFavoriteService {
       .map((w) => w.toLowerCase())
       .toSet();
 
-  /// §4.5.1 Whether current account has valid EX (exhentai) permission.
-  ///
-  /// If site is not 'EX', return false directly.
-  /// Cookie manager access MUST be wrapped in try/catch: [ehRequest]'s
-  /// `_cookieManager` is `late final`, and [JHLifeCircleBeanErrorCatch.initBean]
-  /// swallows init exceptions — if cookie init failed, accessing it throws
-  /// LateInitializationError (not null).
-  bool get hasExPermission {
+  /// §4.5.1 EX permission must be actively verified: a non-empty igneous can be
+  /// stale. Cookie shape is only a cheap pre-check; the real decision comes from
+  /// [resolveExPermission] probing the EX homepage.
+  bool _hasExCookieShape() {
     if (ehSetting.site.value != 'EX') {
       return false;
     }
     try {
-      final igneous = ehRequest.cookies.firstWhereOrNull(
-        (c) => c.name == EHConsts.igneousCookieName,
-      );
+      final igneous = ehRequest.cookies.firstWhereOrNull((c) => c.name == EHConsts.igneousCookieName);
       return igneous != null &&
           igneous.value.isNotEmpty &&
           igneous.value != 'mystery' &&
           igneous.value != 'deleted';
     } catch (e) {
-      // LateInitializationError etc. — silently treat as no permission,
-      // so banned words simply participate in search and server returns empty naturally.
-      log.warning('LocalFavoriteService hasExPermission check failed', e);
+      log.warning('LocalFavoriteService EX cookie pre-check failed', e);
       return false;
+    }
+  }
+
+  ExPermissionStatus? _exPermissionCache;
+  DateTime? _exPermissionCheckedAt;
+  String? _exPermissionFingerprint;
+  Future<ExPermissionStatus>? _exPermissionProbeInFlight;
+  String? _exPermissionProbeFingerprint;
+
+  String? _exCookieFingerprint() {
+    try {
+      return ehRequest.cookies.map((c) => '${c.name}=${c.value}').join('; ');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Active cached probe: EX cookies shape + raw https://exhentai.org/ homepage.
+  ///
+  /// granted/denied cached longer; unknown is cached briefly so a transient
+  /// Cloudflare/network failure is retried soon. Any cookie value change or site
+  /// switch invalidates immediately via fingerprint.
+  Future<ExPermissionStatus> resolveExPermission({bool force = false}) async {
+    if (!_hasExCookieShape()) {
+      _exPermissionCache = ExPermissionStatus.denied;
+      _exPermissionCheckedAt = DateTime.now();
+      _exPermissionFingerprint = null;
+      return ExPermissionStatus.denied;
+    }
+    String? fingerprint = _exCookieFingerprint();
+    if (fingerprint == null) {
+      return ExPermissionStatus.unknown;
+    }
+    DateTime now = DateTime.now();
+    if (!force &&
+        _exPermissionCache != null &&
+        _exPermissionFingerprint == fingerprint &&
+        _exPermissionCheckedAt != null) {
+      Duration ttl = switch (_exPermissionCache!) {
+        ExPermissionStatus.granted => const Duration(minutes: 10),
+        ExPermissionStatus.denied => const Duration(minutes: 5),
+        ExPermissionStatus.unknown => const Duration(seconds: 30),
+      };
+      if (now.difference(_exPermissionCheckedAt!) < ttl) {
+        return _exPermissionCache!;
+      }
+    }
+    if (_exPermissionProbeInFlight != null && _exPermissionProbeFingerprint == fingerprint) {
+      return _exPermissionProbeInFlight!;
+    }
+    final Future<ExPermissionStatus> probe = _probeExHomepage();
+    _exPermissionProbeInFlight = probe;
+    _exPermissionProbeFingerprint = fingerprint;
+    try {
+      ExPermissionStatus status = await probe;
+      if (_exCookieFingerprint() == fingerprint && ehSetting.site.value == 'EX') {
+        _exPermissionCache = status;
+        _exPermissionCheckedAt = DateTime.now();
+        _exPermissionFingerprint = fingerprint;
+      }
+      return status;
+    } finally {
+      if (_exPermissionProbeInFlight == probe) {
+        _exPermissionProbeInFlight = null;
+        _exPermissionProbeFingerprint = null;
+      }
+    }
+  }
+
+  Future<ExPermissionStatus> _probeExHomepage() async {
+    try {
+      Response response = await ehRequest.get<Response>(url: EHConsts.EXIndex);
+      Object? data = response.data;
+      return classifyExHomepageResponse(data is String ? data : null);
+    } on EHSiteException catch (e) {
+      /// EX with an invalid/expired igneous normally returns HTTP 200 + empty body,
+      /// which EHRequest surfaces as blankBody (sad panda). Other site errors are
+      /// transient/unknown, never proof that the account is unauthorized.
+      if (e.type == EHSiteExceptionType.blankBody) {
+        return ExPermissionStatus.denied;
+      }
+      log.warning('EX permission probe unknown site error: ${e.type}', e);
+      return ExPermissionStatus.unknown;
+    } catch (e) {
+      log.warning('EX permission probe failed', e);
+      return ExPermissionStatus.unknown;
     }
   }
 
@@ -180,7 +261,7 @@ class LocalFavoriteService {
   /// are excluded when there is no EX permission (§4.5.4).
   Future<List<LocalFavoriteTagData>> getSearchableTags() async {
     List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
-    if (hasExPermission) {
+    if (await resolveExPermission() == ExPermissionStatus.granted) {
       return all;
     }
     return all.where((t) => !t.blockedOnEhSite).toList();
@@ -384,10 +465,11 @@ class LocalFavoriteService {
       }
     }
 
+    ExPermissionStatus exPermission = await resolveExPermission();
     return detectLocalFavoriteBannedTags(
       tags: tags,
       isBuiltinBanned: isBuiltinBanned,
-      hasExPermission: hasExPermission,
+      hasExPermission: exPermission == ExPermissionStatus.granted,
       test: test,
       onProgress: onProgress,
       isCancelled: isCancelled,

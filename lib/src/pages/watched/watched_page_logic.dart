@@ -555,8 +555,4 @@ class WatchedPageLogic extends BasePageLogic {
     }
   }
 
-  /// 仅用于诊断的 frontier 更新，容错沿用上一次值，不参与排序正确性。
-  DateTime _parsePublishTime(String s, {DateTime? fallback}) {
-    return _tryParsePublishTime(s) ?? fallback ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-  }
 }
