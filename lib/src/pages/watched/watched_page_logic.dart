@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 
 import 'package:jhentai/src/database/database.dart';
 import 'package:jhentai/src/enum/eh_namespace.dart';
@@ -16,6 +15,7 @@ import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/local_favorite_merge_policy.dart';
 import 'package:jhentai/src/utils/local_favorite_query.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
@@ -45,6 +45,14 @@ class WatchedPageLogic extends BasePageLogic {
   String? _lastWarned;
 
   bool _emptyContinuationScheduled = false;
+
+  late final PublishTimeMergePolicy<Gallery> _mergePolicy = PublishTimeMergePolicy<Gallery>(
+    gidOf: (Gallery gallery) => gallery.galleryUrl.gid,
+    publishTimeOf: (Gallery gallery) => gallery.publishTime,
+    onInvalidPublishTime: (Gallery gallery, String sourceLabel) => log.warning(
+      'Drop gallery with invalid publishTime from $sourceLabel, gid:${gallery.galleryUrl.gid}, raw:${gallery.publishTime}',
+    ),
+  );
 
   @override
   Future<void> saveSearchConfig(SearchConfig searchConfig) async {
@@ -219,13 +227,13 @@ class WatchedPageLogic extends BasePageLogic {
           state.watchedExhausted = info.nextGid == null;
           _appendValidTimeGalleries(state.watchedBuffer, info.galleries, 'watched');
           if (info.galleries.isNotEmpty) {
-            state.watchedFrontierTime = _tryParsePublishTime(info.galleries.last.publishTime) ?? state.watchedFrontierTime;
+            state.watchedFrontierTime = _mergePolicy.tryParsePublishTime(info.galleries.last.publishTime) ?? state.watchedFrontierTime;
           }
         }
       }
 
       if (!budgetBlocked) {
-        for (LocalMergeStreamState stream in state.localStreams) {
+        for (LocalMergeStreamState<Gallery> stream in state.localStreams) {
           if (stream.buffer.isNotEmpty || stream.exhausted) {
             continue;
           }
@@ -252,51 +260,26 @@ class WatchedPageLogic extends BasePageLogic {
         continue;
       }
 
-      Gallery? chosen;
-      DateTime? chosenTime;
-      LocalMergeStreamState? chosenStream;
-      if (state.watchedBuffer.isNotEmpty) {
-        chosen = state.watchedBuffer.first;
-        chosenTime = _tryParsePublishTime(chosen.publishTime);
+      MergeStep<Gallery> step = _mergePolicy.takeNext(
+        watchedBuffer: state.watchedBuffer,
+        localStreams: state.localStreams,
+        emittedGids: state.emittedGids,
+        pageGids: pageGids,
+      );
+      if (step.kind == MergeStepKind.empty) {
+        break;
       }
-      for (LocalMergeStreamState stream in state.localStreams) {
-        if (stream.buffer.isEmpty) {
-          continue;
-        }
-        DateTime? time = _tryParsePublishTime(stream.buffer.first.publishTime);
-        if (time == null) {
-          stream.buffer.removeAt(0);
-          continue;
-        }
-        if (chosen == null || time.isAfter(chosenTime!)) {
-          chosen = stream.buffer.first;
-          chosenTime = time;
-          chosenStream = stream;
-        }
-      }
-      if (chosen == null) {
-        bool anyLocalLeft = state.localStreams.any((s) => s.buffer.isNotEmpty || !s.exhausted);
-        if (!anyLocalLeft && (state.watchedExhausted || state.watchedBuffer.isNotEmpty)) {
-          break;
-        }
+      if (step.kind == MergeStepKind.skipped) {
         continue;
       }
-      if (chosenStream == null) {
-        state.watchedBuffer.removeAt(0);
-      } else {
-        chosenStream.buffer.removeAt(0);
-      }
-      int gid = chosen.galleryUrl.gid;
-      if (state.emittedGids.contains(gid) || pageGids.contains(gid)) {
-        continue;
-      }
-      pageGids.add(gid);
-      merged.add(chosen);
+      merged.add(step.item!);
     }
 
-    bool allExhausted = state.watchedExhausted &&
-        state.watchedBuffer.isEmpty &&
-        state.localStreams.every((s) => s.exhausted && s.buffer.isEmpty);
+    bool allExhausted = _mergePolicy.allExhausted(
+      watchedExhausted: state.watchedExhausted,
+      watchedBuffer: state.watchedBuffer,
+      localStreams: state.localStreams,
+    );
 
     state.emittedGids.addAll(pageGids);
     state.mergeIncomplete = false;
@@ -336,18 +319,12 @@ class WatchedPageLogic extends BasePageLogic {
   /// 只接受 publishTime 可解析的画廊；解析失败显式记录并丢弃，绝不按 epoch
   /// 塞进时间序，否则脏数据会被静默压到列表最旧位置污染全流。
   void _appendValidTimeGalleries(List<Gallery> target, List<Gallery> source, String sourceLabel) {
-    for (Gallery gallery in source) {
-      if (_tryParsePublishTime(gallery.publishTime) != null) {
-        target.add(gallery);
-      } else {
-        log.warning('Drop gallery with invalid publishTime from $sourceLabel, gid:${gallery.galleryUrl.gid}, raw:${gallery.publishTime}');
-      }
-    }
+    _mergePolicy.appendValidPublishTime(target, source, sourceLabel);
   }
 
   /// 给某一条本地批流补到至少一个已知头部，或标为耗尽；返回消耗的请求数。
   /// 各批各自保留 nextGid，互不串行阻塞，这是严格全局时间序的基础。
-  Future<int> _fillLocalStream(LocalMergeStreamState stream, {required int maxRequests}) async {
+  Future<int> _fillLocalStream(LocalMergeStreamState<Gallery> stream, {required int maxRequests}) async {
     int requests = 0;
     while (stream.buffer.isEmpty && !stream.exhausted && requests < maxRequests) {
       List<String> chunk = state.localTagChunks[stream.index];
@@ -387,7 +364,7 @@ class WatchedPageLogic extends BasePageLogic {
     int requestsUsed = 0;
     while (out.length < _kPageSize) {
       bool budgetBlocked = false;
-      for (LocalMergeStreamState stream in state.localStreams) {
+      for (LocalMergeStreamState<Gallery> stream in state.localStreams) {
         if (stream.buffer.isNotEmpty || stream.exhausted) {
           continue;
         }
@@ -404,30 +381,25 @@ class WatchedPageLogic extends BasePageLogic {
       if (budgetBlocked) {
         break;
       }
-      LocalMergeStreamState? best;
-      DateTime? bestTime;
-      for (LocalMergeStreamState stream in state.localStreams) {
-        if (stream.buffer.isEmpty) {
-          continue;
-        }
-        DateTime? time = _tryParsePublishTime(stream.buffer.first.publishTime);
-        if (time != null && (best == null || time.isAfter(bestTime!))) {
-          best = stream;
-          bestTime = time;
-        }
-      }
-      if (best == null) {
+      MergeStep<Gallery> step = _mergePolicy.takeNext(
+        watchedBuffer: const <Gallery>[],
+        localStreams: state.localStreams,
+        emittedGids: state.emittedGids,
+        pageGids: pageGids,
+      );
+      if (step.kind == MergeStepKind.empty) {
         break;
       }
-      Gallery gallery = best.buffer.removeAt(0);
-      int gid = gallery.galleryUrl.gid;
-      if (state.emittedGids.contains(gid) || pageGids.contains(gid)) {
+      if (step.kind == MergeStepKind.skipped) {
         continue;
       }
-      pageGids.add(gid);
-      out.add(gallery);
+      out.add(step.item!);
     }
-    bool allDone = state.localStreams.every((s) => s.exhausted && s.buffer.isEmpty);
+    bool allDone = _mergePolicy.allExhausted(
+      watchedExhausted: true,
+      watchedBuffer: const <Gallery>[],
+      localStreams: state.localStreams,
+    );
     state.emittedGids.addAll(pageGids);
     state.mergeIncomplete = false;
     if (!allDone && requestsUsed >= _kMaxRequestsPerCall && out.length < _kPageSize) {
@@ -548,13 +520,5 @@ class WatchedPageLogic extends BasePageLogic {
     return GalleryPageInfo(galleries: [], nextGid: null);
   }
 
-  /// 严格解析发布时间；失败返回 null，由调用方显式丢弃并记录，绝不当 epoch。
-  DateTime? _tryParsePublishTime(String s) {
-    try {
-      return DateFormat('yyyy-MM-dd HH:mm', 'en_US').parseUtc(s);
-    } catch (e) {
-      return DateTime.tryParse(s)?.toUtc();
-    }
-  }
 
 }

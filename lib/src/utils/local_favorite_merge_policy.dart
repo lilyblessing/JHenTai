@@ -1,0 +1,156 @@
+import 'package:intl/intl.dart';
+
+/// Pure, Flutter-free state for one local tag batch in the watched merge.
+///
+/// [nextGid] is the per-batch server cursor; [buffer] holds fetched items not yet
+/// emitted; [exhausted] means no further page will be fetched for this batch.
+class LocalMergeStreamState<T> {
+  final int index;
+  String? nextGid;
+  bool exhausted;
+  final List<T> buffer;
+
+  LocalMergeStreamState(this.index)
+      : exhausted = false,
+        buffer = [];
+}
+
+enum MergeStepKind { picked, skipped, empty }
+
+/// Result of one [PublishTimeMergePolicy.takeNext] step.
+/// - [MergeStepKind.picked]: a new item was removed from its stream and added to pageGids.
+/// - [MergeStepKind.skipped]: one head was consumed (duplicate or invalid time);
+///   the caller should refill/continue before selecting again.
+/// - [MergeStepKind.empty]: no valid head remains.
+class MergeStep<T> {
+  final MergeStepKind kind;
+  final T? item;
+  final int? localStreamIndex;
+  final String? reason;
+
+  const MergeStep._(this.kind, {this.item, this.localStreamIndex, this.reason});
+
+  const MergeStep.picked(T item, {int? localStreamIndex})
+      : this._(MergeStepKind.picked, item: item, localStreamIndex: localStreamIndex);
+
+  const MergeStep.skipped({int? localStreamIndex, String? reason})
+      : this._(MergeStepKind.skipped, localStreamIndex: localStreamIndex, reason: reason);
+
+  const MergeStep.empty() : this._(MergeStepKind.empty);
+}
+
+/// Pure strict publish-time K-way merge policy.
+///
+/// Contract:
+/// - watched is the first candidate; local batches follow in ascending index;
+/// - a candidate replaces the current pick only when strictly newer, so ties
+///   prefer watched, then the lower local batch index;
+/// - invalid publishTime entries are rejected explicitly (never epoch fallback);
+/// - duplicate gids already in [emittedGids] or already picked into [pageGids]
+///   are consumed and reported as [MergeStepKind.skipped] (never emitted twice);
+/// - the policy only chooses from known heads; network/budget orchestration is
+///   the caller's responsibility.
+class PublishTimeMergePolicy<T> {
+  final int Function(T) gidOf;
+  final String Function(T) publishTimeOf;
+  final void Function(T item, String sourceLabel)? onInvalidPublishTime;
+
+  PublishTimeMergePolicy({
+    required this.gidOf,
+    required this.publishTimeOf,
+    this.onInvalidPublishTime,
+  });
+
+  /// Strict parser for E-Hentai list DOM publishTime strings.
+  /// Returns null when neither the canonical format nor ISO parsing succeeds.
+  DateTime? tryParsePublishTime(String value) {
+    try {
+      return DateFormat('yyyy-MM-dd HH:mm', 'en_US').parseUtc(value);
+    } catch (e) {
+      return DateTime.tryParse(value)?.toUtc();
+    }
+  }
+
+  /// Append only entries with a valid publishTime; reject others via callback.
+  void appendValidPublishTime(List<T> target, Iterable<T> source, String sourceLabel) {
+    for (T item in source) {
+      if (tryParsePublishTime(publishTimeOf(item)) != null) {
+        target.add(item);
+      } else {
+        onInvalidPublishTime?.call(item, sourceLabel);
+      }
+    }
+  }
+
+  /// Select one valid head, remove it, and report whether it was emitted.
+  ///
+  /// Duplicate heads and invalid-time heads are removed and returned as
+  /// [MergeStepKind.skipped] so the caller can refill that stream before the
+  /// next selection. The method never fetches pages itself.
+  MergeStep<T> takeNext({
+    required List<T> watchedBuffer,
+    required List<LocalMergeStreamState<T>> localStreams,
+    required Set<int> emittedGids,
+    required Set<int> pageGids,
+  }) {
+    T? chosen;
+    DateTime? chosenTime;
+    LocalMergeStreamState<T>? chosenStream;
+
+    if (watchedBuffer.isNotEmpty) {
+      T candidate = watchedBuffer.first;
+      DateTime? time = tryParsePublishTime(publishTimeOf(candidate));
+      if (time == null) {
+        watchedBuffer.removeAt(0);
+        onInvalidPublishTime?.call(candidate, 'watched');
+        return MergeStep<T>.skipped(localStreamIndex: null, reason: 'invalidTime');
+      }
+      chosen = candidate;
+      chosenTime = time;
+    }
+
+    for (LocalMergeStreamState<T> stream in localStreams) {
+      if (stream.buffer.isEmpty) {
+        continue;
+      }
+      T candidate = stream.buffer.first;
+      DateTime? time = tryParsePublishTime(publishTimeOf(candidate));
+      if (time == null) {
+        stream.buffer.removeAt(0);
+        onInvalidPublishTime?.call(candidate, 'local batch ${stream.index}');
+        return MergeStep<T>.skipped(localStreamIndex: stream.index, reason: 'invalidTime');
+      }
+      if (chosen == null || time.isAfter(chosenTime!)) {
+        chosen = candidate;
+        chosenTime = time;
+        chosenStream = stream;
+      }
+    }
+
+    if (chosen == null) {
+      return MergeStep<T>.empty();
+    }
+    if (chosenStream == null) {
+      watchedBuffer.removeAt(0);
+    } else {
+      chosenStream.buffer.removeAt(0);
+    }
+
+    int gid = gidOf(chosen);
+    if (emittedGids.contains(gid) || pageGids.contains(gid)) {
+      return MergeStep<T>.skipped(localStreamIndex: chosenStream?.index, reason: 'duplicate');
+    }
+    pageGids.add(gid);
+    return MergeStep<T>.picked(chosen, localStreamIndex: chosenStream?.index);
+  }
+
+  bool allExhausted({
+    required bool watchedExhausted,
+    required List<T> watchedBuffer,
+    required List<LocalMergeStreamState<T>> localStreams,
+  }) {
+    return watchedExhausted &&
+        watchedBuffer.isEmpty &&
+        localStreams.every((LocalMergeStreamState<T> s) => s.exhausted && s.buffer.isEmpty);
+  }
+}

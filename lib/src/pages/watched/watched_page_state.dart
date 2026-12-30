@@ -1,6 +1,7 @@
 import '../../model/gallery.dart';
 import '../../model/search_config.dart';
 import '../../routes/routes.dart';
+import '../../utils/local_favorite_merge_policy.dart';
 import '../base/base_page_state.dart';
 
 class WatchedPageState extends BasePageState {
@@ -49,11 +50,11 @@ class WatchedPageState extends BasePageState {
 
   /// 每个本地 tag 批一条独立流：自己的游标、页缓冲、耗尽状态。
   /// 严格全时间序必须对这些流做 K 路归并，不能消费完一批才拉下一批。
-  List<LocalMergeStreamState> localStreams = [];
+  List<LocalMergeStreamState<Gallery>> localStreams = [];
 
   void initLocalStreams(List<List<String>> chunks) {
     localTagChunks = chunks;
-    localStreams = List.generate(chunks.length, (int i) => LocalMergeStreamState(i));
+    localStreams = List.generate(chunks.length, (int i) => LocalMergeStreamState<Gallery>(i));
   }
 
   /// 上一次分批评用的签名（tag 变化 → 重新 arm 归并）。
@@ -75,13 +76,4 @@ class WatchedPageState extends BasePageState {
       emittedGids.clear();
     }
   }
-}
-
-class LocalMergeStreamState {
-  final int index;
-  String? nextGid;
-  bool exhausted = false;
-  List<Gallery> buffer = [];
-
-  LocalMergeStreamState(this.index);
 }
