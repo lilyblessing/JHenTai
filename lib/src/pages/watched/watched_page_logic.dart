@@ -31,7 +31,34 @@ const int _kPageSize = 25;
 /// 登录与未登录路径都从同一额度扣除，避免一次 UI 操作突发几十个请求。
 const int _kMaxRequestsPerCall = 8;
 
+typedef WatchedPageFetcher = Future<GalleryPageInfo> Function({
+  String? prevGid,
+  String? nextGid,
+  DateTime? seek,
+});
+
+typedef LocalFavoritePageFetcher = Future<GalleryPageInfo> Function({
+  required SearchConfig searchConfig,
+  String? nextGid,
+});
+
+typedef SearchableLocalFavoriteTagsLoader = Future<List<LocalFavoriteTagData>> Function();
+
 class WatchedPageLogic extends BasePageLogic {
+  /// Optional test seams. Production uses the defaults below (super.getGalleryPage,
+  /// ehRequest.requestGalleryPage, localFavoriteService, userSetting).
+  final WatchedPageFetcher? watchedPageFetcher;
+  final LocalFavoritePageFetcher? localFavoritePageFetcher;
+  final SearchableLocalFavoriteTagsLoader? searchableTagsLoader;
+  final bool Function()? hasLoggedInProvider;
+
+  WatchedPageLogic({
+    this.watchedPageFetcher,
+    this.localFavoritePageFetcher,
+    this.searchableTagsLoader,
+    this.hasLoggedInProvider,
+  });
+
   @override
   bool get useSearchConfig => true;
 
@@ -53,6 +80,36 @@ class WatchedPageLogic extends BasePageLogic {
       'Drop gallery with invalid publishTime from $sourceLabel, gid:${gallery.galleryUrl.gid}, raw:${gallery.publishTime}',
     ),
   );
+
+  Future<GalleryPageInfo> _fetchWatchedPage({String? prevGid, String? nextGid, DateTime? seek}) {
+    final WatchedPageFetcher? fetcher = watchedPageFetcher;
+    if (fetcher != null) {
+      return fetcher(prevGid: prevGid, nextGid: nextGid, seek: seek);
+    }
+    return super.getGalleryPage(prevGid: prevGid, nextGid: nextGid, seek: seek);
+  }
+
+  Future<List<LocalFavoriteTagData>> _loadSearchableTags() {
+    final SearchableLocalFavoriteTagsLoader? loader = searchableTagsLoader;
+    if (loader != null) {
+      return loader();
+    }
+    return localFavoriteService.getSearchableTags();
+  }
+
+  bool _hasLoggedIn() => hasLoggedInProvider?.call() ?? userSetting.hasLoggedIn();
+
+  Future<GalleryPageInfo> _fetchLocalGalleryPage({required SearchConfig searchConfig, String? nextGid}) {
+    final LocalFavoritePageFetcher? fetcher = localFavoritePageFetcher;
+    if (fetcher != null) {
+      return fetcher(searchConfig: searchConfig, nextGid: nextGid);
+    }
+    return ehRequest.requestGalleryPage(
+      nextGid: nextGid,
+      searchConfig: searchConfig,
+      parser: EHSpiderParser.galleryPage2GalleryPageInfo,
+    );
+  }
 
   @override
   Future<void> saveSearchConfig(SearchConfig searchConfig) async {
@@ -89,7 +146,7 @@ class WatchedPageLogic extends BasePageLogic {
     ///   loadMore 自动从第 0 批重新归并（不会困在服务端末页 noMore）；
     /// - loadBefore 的旧页 gid 记入 emitted，后续归并扫到同画廊时不会再追加到底部。
     if (prevGid != null || seek != null) {
-      GalleryPageInfo info = await super.getGalleryPage(
+      GalleryPageInfo info = await _fetchWatchedPage(
         prevGid: prevGid,
         nextGid: realNextGid,
         seek: seek,
@@ -99,7 +156,7 @@ class WatchedPageLogic extends BasePageLogic {
         state.emittedGids.addAll(info.galleries.map((g) => g.galleryUrl.gid));
         state.watchedNextGid = info.nextGid;
         state.watchedExhausted = info.nextGid == null;
-        bool hasLocal = (await localFavoriteService.getSearchableTags()).isNotEmpty;
+        bool hasLocal = (await _loadSearchableTags()).isNotEmpty;
         state.mergeIncomplete = hasLocal;
         if (!hasLocal) {
           return info;
@@ -120,8 +177,7 @@ class WatchedPageLogic extends BasePageLogic {
     bool firstPage = nextGid == null;
 
     /// 每次现读：切站 EX->EH、管理页增删 tag 后不使用过期 keyword（v1 §4.3.4）
-    List<LocalFavoriteTagData> searchableTags = await localFavoriteService
-        .getSearchableTags();
+    List<LocalFavoriteTagData> searchableTags = await _loadSearchableTags();
     List<List<String>> chunks = localFavoriteService.chunkTags(
       searchableTags.map((t) => t.tag).toList(),
     );
@@ -133,7 +189,7 @@ class WatchedPageLogic extends BasePageLogic {
       if (firstPage) {
         state.resetMergeState();
       }
-      GalleryPageInfo info = await super.getGalleryPage(
+      GalleryPageInfo info = await _fetchWatchedPage(
         nextGid: firstPage ? null : watchedCursor,
       );
       state.watchedNextGid = info.nextGid;
@@ -148,7 +204,7 @@ class WatchedPageLogic extends BasePageLogic {
 
     /// ③ 未登录：服务端 watched 不可用，只显示本地关注（分批补齐一屏）。
     /// 必须排在 ④ 之前 —— 否则未登录时基类把本地游标传回来会命中 ④。
-    if (!userSetting.hasLoggedIn()) {
+    if (!_hasLoggedIn()) {
       if (firstPage || keywordChanged || state.mergeIncomplete) {
         Set<int> alreadyShown = firstPage
             ? <int>{}
@@ -168,7 +224,7 @@ class WatchedPageLogic extends BasePageLogic {
     /// 外**返回哨兵**，让下一次 loadMore 转回归并（否则新加的本地标签要等下拉
     /// 刷新才出现）。真实游标留在 `state.watchedNextGid`。
     if (!firstPage && realNextGid != null) {
-      GalleryPageInfo info = await super.getGalleryPage(nextGid: realNextGid);
+      GalleryPageInfo info = await _fetchWatchedPage(nextGid: realNextGid);
       state.watchedNextGid = info.nextGid;
       state.watchedExhausted = info.nextGid == null;
       state.localChunkSignature = signature;
@@ -221,7 +277,7 @@ class WatchedPageLogic extends BasePageLogic {
           budgetBlocked = true;
         } else {
           requestsUsed++;
-          GalleryPageInfo info = await super.getGalleryPage(nextGid: state.watchedNextGid);
+          GalleryPageInfo info = await _fetchWatchedPage(nextGid: state.watchedNextGid);
           watchedFirstPageInfo ??= info;
           state.watchedNextGid = info.nextGid;
           state.watchedExhausted = info.nextGid == null;
@@ -474,10 +530,9 @@ class WatchedPageLogic extends BasePageLogic {
         keyword: combineLocalFavoriteSearchKeyword(keyword, state.searchConfig.keyword),
       );
 
-      info = await ehRequest.requestGalleryPage(
-        nextGid: nextGid,
+      info = await _fetchLocalGalleryPage(
         searchConfig: localSearchConfig,
-        parser: EHSpiderParser.galleryPage2GalleryPageInfo,
+        nextGid: nextGid,
       );
 
       if (info.galleries.isEmpty && EHSpiderParser.isFatalGallerySearchWarn(info.searchWarn)) {
