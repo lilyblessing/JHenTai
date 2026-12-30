@@ -57,6 +57,7 @@ class SettingPreferencePage extends StatelessWidget {
               _buildUseBuiltInBlockedUsers(),
               _buildConfirmDestructiveActions(),
               _buildBlockRules(),
+              _buildLocalFavoriteManageEntry(),
             ],
           ).withListTileTheme(context),
         ),
@@ -449,6 +450,15 @@ class SettingPreferencePage extends StatelessWidget {
       subtitle: Text('blockingRulesHint'.tr),
       trailing: const Icon(Icons.keyboard_arrow_right),
       onTap: () => toRoute(Routes.blockingRules),
+    );
+  }
+
+  /// v2: 本地关注管理入口（独立浏览页已并入「关注」页，只保留管理页）
+  Widget _buildLocalFavoriteManageEntry() {
+    return ListTile(
+      title: Text('localFavoriteManage'.tr),
+      trailing: const Icon(Icons.keyboard_arrow_right),
+      onTap: () => toRoute(Routes.localFavoriteManage),
     );
   }
 

@@ -23,6 +23,7 @@ import 'package:jhentai/src/service/isolate_service.dart';
 import 'package:jhentai/src/service/jh_service.dart';
 import 'package:jhentai/src/service/local_block_rule_service.dart';
 import 'package:jhentai/src/service/local_config_service.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/local_gallery_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/service/path_service.dart';
@@ -127,6 +128,11 @@ void main(List<String> args) async {
   for (JHLifeCircleBean bean in lifeCircleBeans) {
     await bean.initBean();
   }
+
+  /// Load the local favorite tag snapshot before the first frame renders:
+  /// coloring (base_page_logic.postHandleNewGalleries) runs on synchronous
+  /// paths and must never await the DB (local_favorite_service.refreshFavoriteCache).
+  await localFavoriteService.refreshFavoriteCache();
 
   runApp(const MyApp());
 }

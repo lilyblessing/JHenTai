@@ -25,6 +25,8 @@ import '../../service/local_block_rule_service.dart';
 import '../../service/tag_translation_service.dart';
 import '../../setting/user_setting.dart';
 import '../../utils/eh_spider_parser.dart';
+import '../../service/local_favorite_service.dart';
+import '../../utils/local_favorite_tag_util.dart';
 import '../../service/log.dart';
 import '../../utils/route_util.dart';
 import '../../utils/snack_util.dart';
@@ -53,9 +55,25 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   bool get autoLoadNeedLogin => false;
 
+  /// Test seam for local-favorite color refresh; production uses the global singleton.
+  LocalFavoriteService get favoriteService => localFavoriteService;
+
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
+
+  @override
+  void onClose() {
+    favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    super.onClose();
+  }
+
   @override
   Future<void> onInit() async {
     super.onInit();
+    favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (useSearchConfig) {
       localConfigService.read(configKey: ConfigEnum.searchConfig, subConfigKey: searchConfigKey).then((searchConfigString) {
@@ -94,7 +112,8 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   /// not clear current data before refresh
   /// [updateId] is for subclass to override
   Future<void> handleRefresh({String? updateId}) async {
-    if (state.refreshState == LoadingState.loading) {
+    /// Refresh and loadMore share cursors/buffers; never start while either side is in flight.
+    if (state.refreshState == LoadingState.loading || state.loadingState == LoadingState.loading) {
       return;
     }
 
@@ -157,7 +176,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   /// clear current data first, then refresh
   Future<void> handleClearAndRefresh() async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
@@ -180,7 +199,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   /// pull-down to load page before(after jumping to a certain page), after load, we must restore [state.downloadState]
   /// to [prevState] in case of [prevState] is [noMore]
   Future<void> loadBefore() async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
@@ -229,7 +248,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   /// has scrolled to bottom, so need to load more data.
   Future<void> loadMore({bool checkLoadingState = true}) async {
-    if (checkLoadingState && state.loadingState == LoadingState.loading) {
+    if (checkLoadingState && (state.refreshState == LoadingState.loading || state.loadingState == LoadingState.loading)) {
       return;
     }
 
@@ -283,7 +302,7 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
   }
 
   Future<void> jumpPage(DateTime dateTime) async {
-    if (state.loadingState == LoadingState.loading) {
+    if (state.loadingState == LoadingState.loading || state.refreshState == LoadingState.loading) {
       return;
     }
 
@@ -420,6 +439,10 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
     }
 
     await _translateGalleryTagsIfNeeded(galleries);
+
+    /// local favorite tag coloring (v2): applies to ALL list pages
+    /// (home / search / popular / ranklist / favorite / watched)
+    addColor2LocalFavoriteTags(galleries);
 
     List<Gallery> filteredGalleries = await _filterByBlockingRules(galleries);
 

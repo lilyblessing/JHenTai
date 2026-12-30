@@ -9,6 +9,7 @@ import 'package:jhentai/src/pages/gallery/dashboard/dashboard_page.dart';
 import 'package:jhentai/src/pages/gallery/simple/gallery_page.dart';
 import 'package:jhentai/src/pages/history/history_page.dart';
 import 'package:jhentai/src/pages/home_page.dart';
+import 'package:jhentai/src/pages/local_favorite/manage/manage_local_favorite_page.dart';
 import 'package:jhentai/src/pages/layout/desktop/desktop_home_page.dart';
 import 'package:jhentai/src/pages/lock_page.dart';
 import 'package:jhentai/src/pages/popular/popular_page.dart';
@@ -120,6 +121,8 @@ class Routes {
   static const String blockingRules = "/setting_preference/blockingRules";
   static const String configureBlockingRules = "/setting_preference/blockRules/configureBlockingRules";
 
+  static const String localFavoriteManage = '/local_favorite_manage';
+
   static const String hostMapping = "/setting_network/hostMapping";
   static const String proxy = "/setting_network/proxy";
 
@@ -200,6 +203,15 @@ class Routes {
       page: () => PopularPage(showTitle: true, name: 'popular'.tr),
       transition: defaultTransition,
       side: Side.left,
+    ),
+    /// 设置子页：与 blockingRules / tagSets 完全同构 —— 不写 `side`（EHPage
+    /// 默认 `Side.right`, eh_page.dart:25），`offAllBefore: false` 保留右栏栈，
+    /// 并挂 Esc/第五键返回包装（.withEscOrFifthButton2BackRightRoute）。
+    EHPage(
+      name: localFavoriteManage,
+      page: () => ManageLocalFavoritePage().withEscOrFifthButton2BackRightRoute(),
+      transition: defaultTransition,
+      offAllBefore: false,
     ),
     EHPage(
       name: ranklist,

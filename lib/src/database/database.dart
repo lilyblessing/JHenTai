@@ -20,6 +20,7 @@ import 'package:jhentai/src/database/table/gallery_group.dart';
 import 'package:jhentai/src/database/table/gallery_history.dart';
 import 'package:jhentai/src/database/table/image.dart';
 import 'package:jhentai/src/database/table/local_config.dart';
+import 'package:jhentai/src/database/table/local_favorite_tag.dart';
 import 'package:jhentai/src/database/table/super_resolution_info.dart';
 import 'package:jhentai/src/database/table/tag.dart';
 import 'package:jhentai/src/database/table/tag_count.dart';
@@ -60,13 +61,18 @@ part 'database.g.dart';
     DioCache,
     BlockRule,
     LocalConfig,
+    LocalFavoriteTag,
   ],
 )
 class AppDb extends _$AppDb {
   AppDb() : super(_openConnection());
 
+  /// Test seam: open an independent database (memory or temporary file) without
+  /// consulting the global [pathService]/[appDb]. Production keeps [AppDb]().
+  AppDb.withExecutor(QueryExecutor executor) : super(executor);
+
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration {
@@ -184,6 +190,15 @@ class AppDb extends _$AppDb {
                   rethrow;
                 }
               }
+            }
+            if (from < 26) {
+              await m.createTable(localFavoriteTag);
+              await m.createIndex(idxLocalFavoriteTagTag).ignoreDuplicateIndex();
+            }
+            if (from == 26) {
+              /// 只有 v26 的旧表没有 color 列。from < 26 时上面的 createTable
+              /// 已按当前表定义创建了该列，无需也不能再 addColumn。
+              await m.addColumn(localFavoriteTag, localFavoriteTag.color);
             }
           });
         } on Exception catch (e) {

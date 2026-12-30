@@ -12,12 +12,16 @@ class GalleryTag {
   EHTagStatus? tagStatus;
   EHTagVoteStatus? voteStatus;
 
+  /// Whether color/backgroundColor were applied by local-favorite styling (not server watched).
+  bool localFavoriteColor;
+
   GalleryTag({
     this.color,
     this.backgroundColor,
     required this.tagData,
     this.tagStatus,
     this.voteStatus,
+    this.localFavoriteColor = false,
   });
 
   Map<String, dynamic> toJson() {
@@ -27,6 +31,7 @@ class GalleryTag {
       'tagData': tagData.toJson()..removeWhere((key, value) => value == null),
       'tagStatus': tagStatus?.index,
       'voteStatus': voteStatus?.index,
+      if (localFavoriteColor) 'localFavoriteColor': true,
     }..removeWhere((key, value) => value == null);
   }
 
@@ -37,6 +42,7 @@ class GalleryTag {
       tagData: TagData.fromJson(map['tagData']),
       tagStatus: map['tagStatus'] == null ? null : EHTagStatus.values[map['tagStatus']],
       voteStatus: EHTagVoteStatus.values[map['voteStatus'] ?? EHTagVoteStatus.none.index],
+      localFavoriteColor: map['localFavoriteColor'] == true,
     );
   }
 
@@ -51,6 +57,7 @@ class GalleryTag {
     TagData? tagData,
     EHTagStatus? tagStatus,
     EHTagVoteStatus? voteStatus,
+    bool? localFavoriteColor,
   }) {
     return GalleryTag(
       color: color ?? this.color,
@@ -58,6 +65,7 @@ class GalleryTag {
       tagData: tagData ?? this.tagData,
       tagStatus: tagStatus ?? this.tagStatus,
       voteStatus: voteStatus ?? this.voteStatus,
+      localFavoriteColor: localFavoriteColor ?? this.localFavoriteColor,
     );
   }
 }

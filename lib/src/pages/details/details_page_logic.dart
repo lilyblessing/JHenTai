@@ -43,6 +43,8 @@ import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/setting/favorite_setting.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_util.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/utils/screen_size_util.dart';
 import 'package:jhentai/src/utils/snack_util.dart';
@@ -122,15 +124,24 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
   @override
   Scroll2TopStateMixin get scroll2TopState => state;
 
-  DetailsPageLogic() {
+  final LocalFavoriteService _favoriteService;
+
+  DetailsPageLogic({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService {
     _stack.add(this);
   }
 
-  DetailsPageLogic.preview();
+  DetailsPageLogic.preview({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService;
+
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
 
   @override
   void onInit() {
     super.onInit();
+    _favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! DetailsPageArgument) {
       return;
@@ -165,6 +176,7 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
 
   @override
   void onClose() {
+    _favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
     super.onClose();
     _stack.remove(this);
   }
@@ -236,6 +248,14 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
     await tagTranslationService.translateTagsIfNeeded(state.galleryDetails!.tags);
 
     _addColor2WatchedTags(state.galleryDetails!.tags);
+
+    /// v2: local favorite coloring comes after server-side watched coloring,
+    /// so tags already colored by _addColor2WatchedTags keep their color.
+    for (List<GalleryTag> tags in state.galleryDetails!.tags.values) {
+      for (GalleryTag tag in tags) {
+        addColor2LocalFavoriteTag(tag);
+      }
+    }
 
     state.galleryDetails!.comments = await localBlockRuleService.executeRules(state.galleryDetails!.comments);
 

@@ -12,12 +12,15 @@ class EHTagDialogMobileActions extends StatelessWidget {
   final LoadingState voteDownState;
   final LoadingState addWatchedTagState;
   final LoadingState addHiddenTagState;
+  final LoadingState addLocalFavoriteTagState;
   final ({int tagSetNo, bool watched, bool hidden})? tagInfo;
+  final bool isLocalFavorite;
 
   final VoidCallback onVoteUp;
   final VoidCallback onVoteDown;
   final VoidCallback onFollow;
   final VoidCallback onHide;
+  final VoidCallback onFollowLocalFavorite;
   final VoidCallback onGotoTagSets;
 
   const EHTagDialogMobileActions({
@@ -27,16 +30,19 @@ class EHTagDialogMobileActions extends StatelessWidget {
     required this.voteDownState,
     required this.addWatchedTagState,
     required this.addHiddenTagState,
+    required this.addLocalFavoriteTagState,
     required this.tagInfo,
+    required this.isLocalFavorite,
     required this.onVoteUp,
     required this.onVoteDown,
     required this.onFollow,
     required this.onHide,
+    required this.onFollowLocalFavorite,
     required this.onGotoTagSets,
   }) : super(key: key);
 
-  /// Number of common actions always visible without scrolling (vote up / down, follow, hide).
-  static const int _commonActionCount = 4;
+  /// Number of common actions always visible without scrolling (vote up / down, follow, hide, local favorite).
+  static const int _commonActionCount = 5;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +111,15 @@ class EHTagDialogMobileActions extends StatelessWidget {
             subtitle: tagInfo?.hidden == true ? '${'hidden'.tr} · #${tagInfo!.tagSetNo}' : null,
             onTap: onHide,
           ),
+        // v2: add to the local (device-side) favorite tag list, no login needed.
+        _ActionTile(
+          activeIcon: Icons.bookmark_added,
+          inactiveIcon: Icons.bookmark_add_outlined,
+          label: 'localFavoriteAddTag'.tr,
+          active: isLocalFavorite,
+          state: addLocalFavoriteTagState,
+          onTap: onFollowLocalFavorite,
+        ),
         ListTile(
           dense: true,
           leading: const Icon(Icons.settings_outlined),

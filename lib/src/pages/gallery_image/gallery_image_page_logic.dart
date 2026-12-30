@@ -16,6 +16,8 @@ import 'package:jhentai/src/service/storage_service.dart';
 import 'package:jhentai/src/service/super_resolution_service.dart';
 import 'package:jhentai/src/service/tag_translation_service.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/service/local_favorite_service.dart';
+import 'package:jhentai/src/utils/local_favorite_tag_util.dart';
 import 'package:jhentai/src/utils/route_util.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
 
@@ -38,10 +40,20 @@ class GalleryImagePageArgument {
 
 class GalleryImagePageLogic extends GetxController {
   GalleryImagePageState state = GalleryImagePageState();
+  final LocalFavoriteService _favoriteService;
+
+  GalleryImagePageLogic({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService;
+
+  void _onLocalFavoriteChanged() {
+    if (!isClosed) {
+      updateSafely();
+    }
+  }
 
   @override
   void onInit() {
     super.onInit();
+    _favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! GalleryImagePageArgument) {
       return;
@@ -49,6 +61,12 @@ class GalleryImagePageLogic extends GetxController {
 
     GalleryImagePageArgument argument = Get.arguments;
     state.galleryImagePageUrl = argument.galleryImagePageUrl;
+  }
+
+  @override
+  void onClose() {
+    _favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    super.onClose();
   }
 
   @override
@@ -119,6 +137,14 @@ class GalleryImagePageLogic extends GetxController {
     await tagTranslationService.translateTagsIfNeeded(detailsPageInfo.galleryDetails.tags);
 
     _addColor2WatchedTags(detailsPageInfo.galleryDetails!.tags);
+
+    /// v2: local favorite coloring comes after server-side watched coloring,
+    /// so tags already colored by _addColor2WatchedTags keep their color.
+    for (List<GalleryTag> tags in detailsPageInfo.galleryDetails!.tags.values) {
+      for (GalleryTag tag in tags) {
+        addColor2LocalFavoriteTag(tag);
+      }
+    }
 
     if (isClosed) {
       return;
