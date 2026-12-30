@@ -1,5 +1,3 @@
-import 'package:intl/intl.dart';
-
 /// Pure, Flutter-free state for one local tag batch in the watched merge.
 ///
 /// [nextGid] is the per-batch server cursor; [buffer] holds fetched items not yet
@@ -51,6 +49,11 @@ class MergeStep<T> {
 /// - the policy only chooses from known heads; network/budget orchestration is
 ///   the caller's responsibility.
 class PublishTimeMergePolicy<T> {
+  static final RegExp _canonicalPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$');
+  static final RegExp _isoPattern = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(?:Z|[+-]\d{2}:?\d{2})?)?$',
+  );
+
   final int Function(T) gidOf;
   final String Function(T) publishTimeOf;
   final void Function(T item, String sourceLabel)? onInvalidPublishTime;
@@ -62,13 +65,48 @@ class PublishTimeMergePolicy<T> {
   });
 
   /// Strict parser for E-Hentai list DOM publishTime strings.
-  /// Returns null when neither the canonical format nor ISO parsing succeeds.
+  /// Returns null for invalid/overflowing dates instead of letting Dart or
+  /// DateFormat normalize them into fabricated timestamps.
   DateTime? tryParsePublishTime(String value) {
-    try {
-      return DateFormat('yyyy-MM-dd HH:mm', 'en_US').parseUtc(value);
-    } catch (e) {
-      return DateTime.tryParse(value)?.toUtc();
+    RegExpMatch? canonical = _canonicalPattern.firstMatch(value);
+    if (canonical != null) {
+      int year = int.parse(canonical.group(1)!);
+      int month = int.parse(canonical.group(2)!);
+      int day = int.parse(canonical.group(3)!);
+      int hour = int.parse(canonical.group(4)!);
+      int minute = int.parse(canonical.group(5)!);
+      DateTime parsed = DateTime.utc(year, month, day, hour, minute);
+      if (parsed.year != year ||
+          parsed.month != month ||
+          parsed.day != day ||
+          parsed.hour != hour ||
+          parsed.minute != minute) {
+        return null;
+      }
+      return parsed;
     }
+
+    RegExpMatch? iso = _isoPattern.firstMatch(value);
+    if (iso == null) {
+      return null;
+    }
+    int year = int.parse(iso.group(1)!);
+    int month = int.parse(iso.group(2)!);
+    int day = int.parse(iso.group(3)!);
+    DateTime date = DateTime.utc(year, month, day);
+    if (date.year != year || date.month != month || date.day != day) {
+      return null;
+    }
+    String? hourText = iso.group(4);
+    if (hourText != null) {
+      int hour = int.parse(hourText);
+      int minute = int.parse(iso.group(5)!);
+      int second = iso.group(6) == null ? 0 : int.parse(iso.group(6)!);
+      if (hour > 23 || minute > 59 || second > 59) {
+        return null;
+      }
+    }
+    return DateTime.tryParse(value)?.toUtc();
   }
 
   /// Append only entries with a valid publishTime; reject others via callback.

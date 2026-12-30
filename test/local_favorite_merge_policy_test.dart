@@ -80,6 +80,16 @@ void main() {
     expect(stream.buffer, isEmpty);
   });
 
+  test('tryParsePublishTime rejects overflowing dates and keeps valid UTC/ISO', () {
+    final policy = _policy();
+    expect(policy.tryParsePublishTime('2026-12-30 10:00'), DateTime.utc(2026, 12, 30, 10, 0));
+    expect(policy.tryParsePublishTime('2026-12-30T10:00:00Z'), DateTime.utc(2026, 12, 30, 10, 0));
+    expect(policy.tryParsePublishTime('2026-13-40 99:99'), isNull);
+    expect(policy.tryParsePublishTime('2026-02-30 10:00'), isNull);
+    expect(policy.tryParsePublishTime('2026-12-30 24:00'), isNull);
+    expect(policy.tryParsePublishTime('not-a-date'), isNull);
+  });
+
   test('allExhausted requires exhausted sources and empty buffers', () {
     final policy = _policy();
     final stream = LocalMergeStreamState<_Entry>(0)..exhausted = true;
