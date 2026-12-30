@@ -147,7 +147,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
   Future<void> _resolveTranslations(List<LocalFavoriteTagData> tags) async {
     String localeKey;
     if (_translationLocaleProvider != null) {
-      localeKey = _translationLocaleProvider();
+      localeKey = _translationLocaleProvider!();
     } else {
       final locale = preferenceSetting.locale.value;
       localeKey = '${locale.languageCode}_${locale.scriptCode ?? ''}_${locale.countryCode ?? ''}';
@@ -173,7 +173,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
         final String namespace = t.tag.substring(0, i);
         final String key = t.tag.substring(i + 1);
         translations[t.tag] = _translationLoader != null
-            ? await _translationLoader(namespace, key)
+            ? await _translationLoader!(namespace, key)
             : await tagTranslationService.getTagTranslation(namespace, key);
       } catch (e) {
         log.error('Translate local favorite tag failed, tag:${t.tag}', e);
@@ -386,7 +386,7 @@ class ManageLocalFavoritePageLogic extends GetxController {
     updateSafely([bodyId]);
 
     try {
-      String? content = _importContentProvider != null ? await _importContentProvider() : await _pickImportContent();
+      String? content = _importContentProvider != null ? await _importContentProvider!() : await _pickImportContent();
       if (content == null) {
         return;
       }
