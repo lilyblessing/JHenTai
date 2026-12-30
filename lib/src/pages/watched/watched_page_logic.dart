@@ -16,6 +16,7 @@ import 'package:jhentai/src/service/local_favorite_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/eh_spider_parser.dart';
+import 'package:jhentai/src/utils/local_favorite_query.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
 
@@ -488,16 +489,17 @@ class WatchedPageLogic extends BasePageLogic {
   }) async {
     GalleryPageInfo info;
     try {
-      /// 本地一路必须沿用用户在关注页设的**筛选条件**（分类 / 语言 / 评分 /
-      /// 页数等都在 `state.searchConfig` 上），只把检索串换成关注标签的 OR 组：
-      /// - `keyword` = 本批 OR 串；
-      /// - `tags` 清空，否则 `computeTagKeywords` 会再拼一层 AND；
+      /// 本地一路必须沿用用户在关注页设的**全部筛选条件**（分类 / 语言 / 评分 /
+      /// 页数 / 搜索关键词 / 搜索标签都在 `state.searchConfig` 上），只把本地
+      /// 关注标签的 OR 组作为额外检索条件：
+      /// - `keyword` = 本批 OR 串 + 用户原搜索关键词（空格 AND）；不能覆盖原
+      ///   keyword，否则 `language:"japanese$"` / `-"COMIC BAVEL"` 静默失效；
+      /// - `tags` 保留，`computeTagKeywords` 会把它作为 AND 条件拼到 OR 组后；
       /// - `searchType` 必须改回 gallery —— 关注页的 config 是 SearchType.watched，
       ///   `toPath()` 会返回 `/watched`，本地 OR 查询打错端点。
       SearchConfig localSearchConfig = state.searchConfig.copyWith(
         searchType: SearchType.gallery,
-        keyword: keyword,
-        tags: [],
+        keyword: combineLocalFavoriteSearchKeyword(keyword, state.searchConfig.keyword),
       );
 
       info = await ehRequest.requestGalleryPage(
