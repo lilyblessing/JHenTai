@@ -77,6 +77,18 @@ jobs:
       # infos/warnings that are out of scope for this branch.
       - name: Flutter Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      # Official SQLite DLL for Drift migration tests on Windows (winsqlite3 is not ABI-safe here).
+      - name: Prepare SQLite DLL for tests
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $page = Invoke-WebRequest -UseBasicParsing 'https://www.sqlite.org/download.html'
+          $match = [regex]::Match($page.Content, '(\d{4}/sqlite-dll-win-x64-\d+\.zip)')
+          if (-not $match.Success) { throw 'Unable to locate SQLite Windows DLL download' }
+          $url = 'https://www.sqlite.org/' + $match.Groups[1].Value
+          Invoke-WebRequest -UseBasicParsing $url -OutFile "$env:RUNNER_TEMP\sqlite-dll.zip"
+          Expand-Archive "$env:RUNNER_TEMP\sqlite-dll.zip" -DestinationPath "$env:RUNNER_TEMP\sqlite-dll" -Force
+          "SQLITE3_DLL=$env:RUNNER_TEMP\sqlite-dll\sqlite3.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       # Offline unit/integration/widget test gate (no real E-Hentai/EXHentai network).
       - name: Flutter Test
         run: flutter test --reporter expanded
