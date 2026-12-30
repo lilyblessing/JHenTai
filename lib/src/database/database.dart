@@ -67,6 +67,10 @@ part 'database.g.dart';
 class AppDb extends _$AppDb {
   AppDb() : super(_openConnection());
 
+  /// Test seam: open an independent database (memory or temporary file) without
+  /// consulting the global [pathService]/[appDb]. Production keeps [AppDb]().
+  AppDb.withExecutor(QueryExecutor executor) : super(executor);
+
   @override
   int get schemaVersion => 27;
 

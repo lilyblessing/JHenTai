@@ -2,7 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 
 import 'package:jhentai/src/consts/eh_consts.dart';
-import 'package:jhentai/src/database/dao/local_favorite_tag_dao.dart';
+import 'package:jhentai/src/database/dao/local_favorite_tag_store.dart';
 import 'package:jhentai/src/database/database.dart';
 import 'package:jhentai/src/exception/eh_site_exception.dart';
 import 'package:jhentai/src/model/gallery_page.dart';
@@ -15,6 +15,29 @@ import 'package:jhentai/src/utils/ex_permission_probe.dart';
 import 'package:jhentai/src/utils/local_favorite_detection.dart';
 import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 
+/// Cookie shape needed by the EX permission probe; keeps service testable
+/// without reading global [ehRequest] state.
+typedef LocalFavoriteCookie = ({String name, String value});
+
+/// Result returned by the injected EX account-page probe transport.
+class ExAccountProbeResult {
+  final int statusCode;
+  final String? body;
+
+  const ExAccountProbeResult({required this.statusCode, this.body});
+}
+
+Future<ExAccountProbeResult> _defaultExAccountProbe() async {
+  Response response = await ehRequest.get<Response>(
+    url: EHConsts.EXUconfig,
+    options: Options(followRedirects: false, validateStatus: (int? status) => status != null),
+  );
+  Object? data = response.data;
+  return ExAccountProbeResult(statusCode: response.statusCode ?? 0, body: data is String ? data : null);
+}
+
+List<LocalFavoriteCookie> _defaultCookieReader() => ehRequest.cookies.map((c) => (name: c.name, value: c.value)).toList();
+
 /// Local favorite (本地关注) service.
 ///
 /// Responsibilities (see design doc §4.2 / §4.5):
@@ -23,8 +46,31 @@ import 'package:jhentai/src/utils/local_favorite_tag_key.dart';
 /// - batch banned-word detection against E-Hentai index (second pass, binary search)
 /// - provide searchable tags (excluding blocked ones when no EX permission)
 ///
-/// Not a JHLifeCircleBean: no init needed, all dependencies are global beans.
+/// Production uses the global dependencies by default. All external effects
+/// (clock, site/cookie environment, account-page probe, storage, banned-word
+/// network test) can be injected so tests stay offline and deterministic.
 class LocalFavoriteService {
+  LocalFavoriteService({
+    DateTime Function()? clock,
+    String Function()? siteProvider,
+    List<LocalFavoriteCookie> Function()? cookiesProvider,
+    Future<ExAccountProbeResult> Function()? exAccountProbe,
+    LocalFavoriteTagStore? store,
+    Future<bool?> Function(List<String> tags)? bannedWordTester,
+  }) : _clock = clock ?? DateTime.now,
+       _siteProvider = siteProvider ?? (() => ehSetting.site.value),
+       _cookiesProvider = cookiesProvider ?? _defaultCookieReader,
+       _exAccountProbe = exAccountProbe ?? _defaultExAccountProbe,
+       _store = store ?? DriftLocalFavoriteTagStore(),
+       _bannedWordTester = bannedWordTester;
+
+  final DateTime Function() _clock;
+  final String Function() _siteProvider;
+  final List<LocalFavoriteCookie> Function() _cookiesProvider;
+  final Future<ExAccountProbeResult> Function() _exAccountProbe;
+  final LocalFavoriteTagStore _store;
+  final Future<bool?> Function(List<String> tags)? _bannedWordTester;
+
   /// Builtin banned words confirmed by real-world testing (§4.5.2).
   /// These are exactly 29 words, manually maintained by the site.
   /// NEVER extend this list by semantic/word-root guessing.
@@ -74,11 +120,11 @@ class LocalFavoriteService {
   /// stale. Cookie shape is only a cheap pre-check; the real decision comes from
   /// [resolveExPermission] probing the EX homepage.
   bool _hasExCookieShape() {
-    if (ehSetting.site.value != 'EX') {
+    if (_siteProvider() != 'EX') {
       return false;
     }
     try {
-      final igneous = ehRequest.cookies.firstWhereOrNull((c) => c.name == EHConsts.igneousCookieName);
+      final igneous = _cookiesProvider().firstWhereOrNull((c) => c.name == EHConsts.igneousCookieName);
       return igneous != null &&
           igneous.value.isNotEmpty &&
           igneous.value != 'mystery' &&
@@ -97,7 +143,7 @@ class LocalFavoriteService {
 
   String? _exCookieFingerprint() {
     try {
-      return ehRequest.cookies.map((c) => '${c.name}=${c.value}').join('; ');
+      return _cookiesProvider().map((c) => '${c.name}=${c.value}').join('; ');
     } catch (e) {
       return null;
     }
@@ -111,7 +157,7 @@ class LocalFavoriteService {
   Future<ExPermissionStatus> resolveExPermission({bool force = false}) async {
     if (!_hasExCookieShape()) {
       _exPermissionCache = ExPermissionStatus.denied;
-      _exPermissionCheckedAt = DateTime.now();
+      _exPermissionCheckedAt = _clock();
       _exPermissionFingerprint = null;
       return ExPermissionStatus.denied;
     }
@@ -119,7 +165,7 @@ class LocalFavoriteService {
     if (fingerprint == null) {
       return ExPermissionStatus.unknown;
     }
-    DateTime now = DateTime.now();
+    DateTime now = _clock();
     if (!force &&
         _exPermissionCache != null &&
         _exPermissionFingerprint == fingerprint &&
@@ -141,9 +187,9 @@ class LocalFavoriteService {
     _exPermissionProbeFingerprint = fingerprint;
     try {
       ExPermissionStatus status = await probe;
-      if (_exCookieFingerprint() == fingerprint && ehSetting.site.value == 'EX') {
+      if (_exCookieFingerprint() == fingerprint && _siteProvider() == 'EX') {
         _exPermissionCache = status;
-        _exPermissionCheckedAt = DateTime.now();
+        _exPermissionCheckedAt = _clock();
         _exPermissionFingerprint = fingerprint;
       }
       return status;
@@ -157,12 +203,8 @@ class LocalFavoriteService {
 
   Future<ExPermissionStatus> _probeExAccountPage() async {
     try {
-      Response response = await ehRequest.get<Response>(
-        url: EHConsts.EXUconfig,
-        options: Options(followRedirects: false, validateStatus: (int? status) => status != null),
-      );
-      Object? data = response.data;
-      return classifyExAccountResponse(statusCode: response.statusCode ?? 0, body: data is String ? data : null);
+      final ExAccountProbeResult response = await _exAccountProbe();
+      return classifyExAccountResponse(statusCode: response.statusCode, body: response.body);
     } on EHSiteException catch (e) {
       /// EX with an invalid/expired igneous normally returns HTTP 200 + empty body,
       /// which EHRequest surfaces as blankBody (sad panda). Other site errors are
@@ -263,7 +305,7 @@ class LocalFavoriteService {
   /// All local favorite tag entries; entries with `blockedOnEhSite == true`
   /// are excluded when there is no EX permission (§4.5.4).
   Future<List<LocalFavoriteTagData>> getSearchableTags() async {
-    List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+    List<LocalFavoriteTagData> all = await _store.selectAll();
     if (await resolveExPermission() == ExPermissionStatus.granted) {
       return all;
     }
@@ -328,7 +370,7 @@ class LocalFavoriteService {
   /// main.dart), and after every insert / delete of a favorite tag.
   Future<void> refreshFavoriteCache() async {
     try {
-      List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+      List<LocalFavoriteTagData> all = await _store.selectAll();
       String cacheKey(LocalFavoriteTagData t) => LocalFavoriteTagKey.tryParse(t.tag)?.canonical ?? t.tag.toLowerCase();
       _favoriteTagKeys = all.map(cacheKey).toSet();
       _favoriteTagColors = {};
@@ -367,16 +409,16 @@ class LocalFavoriteService {
     try {
       /// 缓存按规范 key 建索引，历史缩写/大写别名也会命中；不再插入同义重复行。
       /// 同时查库，覆盖缓存尚未刷新或旧行无法规范化的边界。
-      bool exists = _favoriteTagKeys.contains(tag) || await LocalFavoriteTagDao.existsTag(tag);
+      bool exists = _favoriteTagKeys.contains(tag) || await _store.existsTag(tag);
       if (!exists) {
         /// 缓存可能尚未刷新；再按规范 key 检查历史缩写/大写别名行，避免重复插入。
-        List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+        List<LocalFavoriteTagData> all = await _store.selectAll();
         exists = all.any((row) => LocalFavoriteTagKey.tryParse(row.tag)?.canonical == tag);
       }
       if (exists) {
         return false;
       }
-      await LocalFavoriteTagDao.insertIfAbsent(tag);
+      await _store.insertIfAbsent(tag);
       await refreshFavoriteCache();
       return true;
     } catch (e) {
@@ -392,7 +434,7 @@ class LocalFavoriteService {
     try {
       if (key == null) {
         /// 非法历史行无法规范化，仍允许管理页按原始字符串删除，避免永久残留。
-        int rows = await LocalFavoriteTagDao.deleteTag(tag);
+        int rows = await _store.deleteTag(tag);
         if (rows > 0) {
           await refreshFavoriteCache();
         }
@@ -400,10 +442,10 @@ class LocalFavoriteService {
       }
       int removed = 0;
       /// 先按规范 key 删除；同时清掉历史导入留下的同义别名行，避免删掉一条后缓存仍命中。
-      List<LocalFavoriteTagData> all = await LocalFavoriteTagDao.selectAll();
+      List<LocalFavoriteTagData> all = await _store.selectAll();
       for (LocalFavoriteTagData row in all) {
         if ((LocalFavoriteTagKey.tryParse(row.tag)?.canonical ?? row.tag.toLowerCase()) == key.canonical) {
-          removed += await LocalFavoriteTagDao.deleteTag(row.tag);
+          removed += await _store.deleteTag(row.tag);
         }
       }
       await refreshFavoriteCache();
@@ -445,6 +487,9 @@ class LocalFavoriteService {
     /// Three-state test: true = clean (non-empty result), false = dirty
     /// (poisoned OR group, 0 rows), null = unknown (exception / warn page).
     Future<bool?> test(List<String> arr) async {
+      if (_bannedWordTester != null) {
+        return _bannedWordTester!(arr);
+      }
       try {
         GalleryPageInfo info = await ehRequest.requestGalleryPage(
           // MUST pin the table-site host (§4.5.3c): if the user manually
