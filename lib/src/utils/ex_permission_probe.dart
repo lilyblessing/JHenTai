@@ -1,17 +1,21 @@
 /// Result of actively checking whether the current EX cookies still work.
 enum ExPermissionStatus { granted, denied, unknown }
 
-/// Classify a raw https://exhentai.org/ homepage response.
+/// Classify a raw https://exhentai.org/uconfig.php account-settings response.
+///
+/// The account settings page is a logged-in-only resource: it is more stable
+/// and semantically direct than the front page (which can change its gallery
+/// markup or be empty for other reasons). Existing EHSpiderParser's settings
+/// parser relies on both `.optouter` blocks and `#profile_form`.
 ///
 /// - Empty body / sad-panda / explicit login page => [denied].
-/// - A normal EX gallery/front-page document containing EX gallery links =>
-///   [granted].
+/// - Normal account settings page with profile form and option blocks => [granted].
 /// - Cloudflare challenge, unrecognized HTML, non-200 or transport failure =>
 ///   [unknown]. Unknown must never be turned into blockedOnEhSite=true.
 ///
 /// Keep this pure so captured fixtures can be added to unit tests without
 /// touching network or real credentials.
-ExPermissionStatus classifyExHomepageResponse(String? body) {
+ExPermissionStatus classifyExAccountPageResponse(String? body) {
   if (body == null) {
     return ExPermissionStatus.unknown;
   }
@@ -31,9 +35,10 @@ ExPermissionStatus classifyExHomepageResponse(String? body) {
       lower.contains('act=login')) {
     return ExPermissionStatus.denied;
   }
-  /// Normal EX front page links to galleries like https://exhentai.org/g/<gid>/<token>/.
-  final RegExp galleryLink = RegExp(r'(?:https?://exhentai\.org)?/g/[0-9]+/[0-9a-z]+');
-  if (galleryLink.hasMatch(lower)) {
+  /// Require both structural anchors used by the existing settings parser.
+  bool hasProfileForm = RegExp(r'''id\s*=\s*["']profile_form["']''').hasMatch(lower);
+  bool hasOptionBlocks = RegExp(r'''class\s*=\s*["'][^"']*\boptouter\b''').hasMatch(lower);
+  if (hasProfileForm && hasOptionBlocks) {
     return ExPermissionStatus.granted;
   }
   return ExPermissionStatus.unknown;

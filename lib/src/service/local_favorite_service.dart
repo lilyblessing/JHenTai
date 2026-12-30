@@ -103,7 +103,7 @@ class LocalFavoriteService {
     }
   }
 
-  /// Active cached probe: EX cookies shape + raw https://exhentai.org/ homepage.
+  /// Active cached probe: EX cookies shape + raw https://exhentai.org/uconfig.php account page.
   ///
   /// granted/denied cached longer; unknown is cached briefly so a transient
   /// Cloudflare/network failure is retried soon. Any cookie value change or site
@@ -136,7 +136,7 @@ class LocalFavoriteService {
     if (_exPermissionProbeInFlight != null && _exPermissionProbeFingerprint == fingerprint) {
       return _exPermissionProbeInFlight!;
     }
-    final Future<ExPermissionStatus> probe = _probeExHomepage();
+    final Future<ExPermissionStatus> probe = _probeExAccountPage();
     _exPermissionProbeInFlight = probe;
     _exPermissionProbeFingerprint = fingerprint;
     try {
@@ -155,11 +155,11 @@ class LocalFavoriteService {
     }
   }
 
-  Future<ExPermissionStatus> _probeExHomepage() async {
+  Future<ExPermissionStatus> _probeExAccountPage() async {
     try {
-      Response response = await ehRequest.get<Response>(url: EHConsts.EXIndex);
+      Response response = await ehRequest.get<Response>(url: EHConsts.EXUconfig);
       Object? data = response.data;
-      return classifyExHomepageResponse(data is String ? data : null);
+      return classifyExAccountPageResponse(data is String ? data : null);
     } on EHSiteException catch (e) {
       /// EX with an invalid/expired igneous normally returns HTTP 200 + empty body,
       /// which EHRequest surfaces as blankBody (sad panda). Other site errors are
