@@ -79,7 +79,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       # Offline unit/integration/widget test gate (no real E-Hentai/EXHentai network).
       - name: Flutter Test
-        run: flutter test --no-pub
+        run: flutter test --reporter expanded
       # Upload the generated file so it can be pulled back into the repo
       - name: Upload generated database.g.dart
         uses: actions/upload-artifact@v4
