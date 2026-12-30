@@ -1,6 +1,19 @@
 /// Result of actively checking whether the current EX cookies still work.
 enum ExPermissionStatus { granted, denied, unknown }
 
+/// Combine HTTP status with body classification. EX uses 302 redirects to the
+/// forums remoteapi / `?poni=no` loop when igneous is absent or expired; that is
+/// a definite denied signal. Other non-200 statuses stay unknown/transient.
+ExPermissionStatus classifyExAccountResponse({required int statusCode, String? body}) {
+  if (statusCode >= 300 && statusCode < 400) {
+    return ExPermissionStatus.denied;
+  }
+  if (statusCode != 200) {
+    return ExPermissionStatus.unknown;
+  }
+  return classifyExAccountPageResponse(body);
+}
+
 /// Classify a raw https://exhentai.org/uconfig.php account-settings response.
 ///
 /// The account settings page is a logged-in-only resource: it is more stable

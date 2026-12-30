@@ -157,9 +157,12 @@ class LocalFavoriteService {
 
   Future<ExPermissionStatus> _probeExAccountPage() async {
     try {
-      Response response = await ehRequest.get<Response>(url: EHConsts.EXUconfig);
+      Response response = await ehRequest.get<Response>(
+        url: EHConsts.EXUconfig,
+        options: Options(followRedirects: false, validateStatus: (int? status) => status != null),
+      );
       Object? data = response.data;
-      return classifyExAccountPageResponse(data is String ? data : null);
+      return classifyExAccountResponse(statusCode: response.statusCode ?? 0, body: data is String ? data : null);
     } on EHSiteException catch (e) {
       /// EX with an invalid/expired igneous normally returns HTTP 200 + empty body,
       /// which EHRequest surfaces as blankBody (sad panda). Other site errors are

@@ -16,6 +16,14 @@ void main() {
       expect(classifyExAccountPageResponse('You are not logged in'), ExPermissionStatus.denied);
     });
 
+    test('redirects from EX login flow are denied without following loop', () {
+      expect(
+        classifyExAccountResponse(statusCode: 302, body: ''),
+        ExPermissionStatus.denied,
+      );
+      expect(classifyExAccountResponse(statusCode: 403, body: ''), ExPermissionStatus.unknown);
+    });
+
     test('Cloudflare, unknown HTML and missing body are unknown', () {
       expect(classifyExAccountPageResponse('<title>Just a moment...</title>'), ExPermissionStatus.unknown);
       expect(classifyExAccountPageResponse('<html><body>maintenance</body></html>'), ExPermissionStatus.unknown);
