@@ -438,7 +438,7 @@ class LocalFavoriteService {
     List<String> tags, {
     void Function(int done, int total)? onProgress,
     bool Function()? isCancelled,
-  }) {
+  }) async {
     /// Three-state test: true = clean (non-empty result), false = dirty
     /// (poisoned OR group, 0 rows), null = unknown (exception / warn page).
     Future<bool?> test(List<String> arr) async {
