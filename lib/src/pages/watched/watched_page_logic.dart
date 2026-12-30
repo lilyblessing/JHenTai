@@ -51,13 +51,18 @@ class WatchedPageLogic extends BasePageLogic {
   final LocalFavoritePageFetcher? localFavoritePageFetcher;
   final SearchableLocalFavoriteTagsLoader? searchableTagsLoader;
   final bool Function()? hasLoggedInProvider;
+  final LocalFavoriteService? injectedFavoriteService;
 
   WatchedPageLogic({
     this.watchedPageFetcher,
     this.localFavoritePageFetcher,
     this.searchableTagsLoader,
     this.hasLoggedInProvider,
+    this.injectedFavoriteService,
   });
+
+  @override
+  LocalFavoriteService get favoriteService => injectedFavoriteService ?? localFavoriteService;
 
   @override
   bool get useSearchConfig => true;

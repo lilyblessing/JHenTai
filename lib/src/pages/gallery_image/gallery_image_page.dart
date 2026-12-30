@@ -5,10 +5,13 @@ import 'package:jhentai/src/pages/gallery_image/gallery_image_page_state.dart';
 import 'package:jhentai/src/widget/loading_state_indicator.dart';
 
 class GalleryImagePage extends StatelessWidget {
-  final GalleryImagePageLogic logic = Get.put(GalleryImagePageLogic());
-  final GalleryImagePageState state = Get.find<GalleryImagePageLogic>().state;
+  late final GalleryImagePageLogic logic;
+  late final GalleryImagePageState state;
 
-  GalleryImagePage({super.key});
+  GalleryImagePage({super.key, GalleryImagePageLogic? injectedLogic}) {
+    logic = Get.put(injectedLogic ?? GalleryImagePageLogic());
+    state = logic.state;
+  }
 
   @override
   Widget build(BuildContext context) {

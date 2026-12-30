@@ -55,6 +55,9 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   bool get autoLoadNeedLogin => false;
 
+  /// Test seam for local-favorite color refresh; production uses the global singleton.
+  LocalFavoriteService get favoriteService => localFavoriteService;
+
   void _onLocalFavoriteChanged() {
     if (!isClosed) {
       updateSafely();
@@ -63,14 +66,14 @@ abstract class BasePageLogic extends GetxController with Scroll2TopLogicMixin {
 
   @override
   void onClose() {
-    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
     super.onClose();
   }
 
   @override
   Future<void> onInit() async {
     super.onInit();
-    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
+    favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (useSearchConfig) {
       localConfigService.read(configKey: ConfigEnum.searchConfig, subConfigKey: searchConfigKey).then((searchConfigString) {

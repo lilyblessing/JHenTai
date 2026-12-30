@@ -56,8 +56,8 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
   @override
   Scroll2TopStateMixin get scroll2TopState => state;
 
-  DetailsPage({super.key}) : enableLocalTitleBlocking = true {
-    logic = Get.put(DetailsPageLogic(), tag: tag);
+  DetailsPage({super.key, DetailsPageLogic? injectedLogic}) : enableLocalTitleBlocking = true {
+    logic = Get.put(injectedLogic ?? DetailsPageLogic(), tag: tag);
     state = logic.state;
   }
 

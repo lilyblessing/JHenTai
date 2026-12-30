@@ -7,11 +7,14 @@ import '../base/base_page.dart';
 import 'watched_page_logic.dart';
 
 class WatchedPage extends BasePage {
+  final WatchedPageLogic? injectedLogic;
+
   const WatchedPage({
     Key? key,
     bool showMenuButton = false,
     bool showTitle = false,
     String? name,
+    this.injectedLogic,
   }) : super(
           key: key,
           showMenuButton: showMenuButton,
@@ -23,8 +26,8 @@ class WatchedPage extends BasePage {
         );
 
   @override
-  WatchedPageLogic get logic => Get.put<WatchedPageLogic>(WatchedPageLogic(), permanent: true);
+  WatchedPageLogic get logic => injectedLogic ?? Get.put<WatchedPageLogic>(WatchedPageLogic(), permanent: true);
 
   @override
-  WatchedPageState get state => Get.find<WatchedPageLogic>().state;
+  WatchedPageState get state => logic.state;
 }

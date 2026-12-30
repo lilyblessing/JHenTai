@@ -77,6 +77,9 @@ jobs:
       # infos/warnings that are out of scope for this branch.
       - name: Flutter Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      # Offline unit/integration/widget test gate (no real E-Hentai/EXHentai network).
+      - name: Flutter Test
+        run: flutter test --no-pub
       # Upload the generated file so it can be pulled back into the repo
       - name: Upload generated database.g.dart
         uses: actions/upload-artifact@v4

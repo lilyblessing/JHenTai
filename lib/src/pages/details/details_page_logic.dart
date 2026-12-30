@@ -124,11 +124,13 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
   @override
   Scroll2TopStateMixin get scroll2TopState => state;
 
-  DetailsPageLogic() {
+  final LocalFavoriteService _favoriteService;
+
+  DetailsPageLogic({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService {
     _stack.add(this);
   }
 
-  DetailsPageLogic.preview();
+  DetailsPageLogic.preview({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService;
 
   void _onLocalFavoriteChanged() {
     if (!isClosed) {
@@ -139,7 +141,7 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
   @override
   void onInit() {
     super.onInit();
-    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
+    _favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! DetailsPageArgument) {
       return;
@@ -174,7 +176,7 @@ class DetailsPageLogic extends GetxController with LoginRequiredMixin, Scroll2To
 
   @override
   void onClose() {
-    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    _favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
     super.onClose();
     _stack.remove(this);
   }

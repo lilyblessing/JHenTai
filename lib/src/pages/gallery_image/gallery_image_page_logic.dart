@@ -40,6 +40,9 @@ class GalleryImagePageArgument {
 
 class GalleryImagePageLogic extends GetxController {
   GalleryImagePageState state = GalleryImagePageState();
+  final LocalFavoriteService _favoriteService;
+
+  GalleryImagePageLogic({LocalFavoriteService? favoriteService}) : _favoriteService = favoriteService ?? localFavoriteService;
 
   void _onLocalFavoriteChanged() {
     if (!isClosed) {
@@ -50,7 +53,7 @@ class GalleryImagePageLogic extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    localFavoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
+    _favoriteService.addFavoriteChangeListener(_onLocalFavoriteChanged);
 
     if (Get.arguments is! GalleryImagePageArgument) {
       return;
@@ -62,7 +65,7 @@ class GalleryImagePageLogic extends GetxController {
 
   @override
   void onClose() {
-    localFavoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
+    _favoriteService.removeFavoriteChangeListener(_onLocalFavoriteChanged);
     super.onClose();
   }
 

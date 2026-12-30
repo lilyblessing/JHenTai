@@ -25,11 +25,11 @@ import 'manage_local_favorite_page_state.dart';
 class ManageLocalFavoritePage extends StatelessWidget {
   final String tag = newUUID();
 
-  ManageLocalFavoritePage({super.key}) {
+  ManageLocalFavoritePage({super.key, ManageLocalFavoritePageLogic? injectedLogic}) {
     /// unique tag + non-permanent: each route entry gets a fresh logic and
     /// onInit reruns, stale instances are cleaned by route removal
     logic = Get.put<ManageLocalFavoritePageLogic>(
-      ManageLocalFavoritePageLogic(),
+      injectedLogic ?? ManageLocalFavoritePageLogic(),
       tag: tag,
     );
     state = Get.find<ManageLocalFavoritePageLogic>(tag: tag).state;
